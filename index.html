@@ -968,7 +968,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D01.3";
+    const APP_VERSION = "D01.4";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1689,6 +1689,7 @@
             applyCalendarMainSnapMetrics();
             renderCalendarEventFooter(evScrollMode);
             scrollCalendarToDate(selectedDate, false);
+            updateCalendarStickyStripLabels();
             if (stripsViewport) {
               stripsViewport.scrollTop = Math.max(0, Math.round((stripsViewport.scrollHeight - stripsViewport.clientHeight) / 2));
             }
@@ -5621,9 +5622,72 @@
       }
     }
 
+    const CAL_STICKY_LEFT_INSET_PX = 6;
+    const CAL_STICKY_CLUSTER_FOOTPRINT_PX = 56;
+
+    function syncCalendarStripStickyVisual(strip, dx) {
+      if (!strip) return;
+      const safeDx = Math.max(0, Math.round(Number(dx) || 0));
+      strip.dataset.calStickyDx = String(safeDx);
+      const transformVal = safeDx > 0 ? `translate3d(${safeDx}px, 0, 0)` : "";
+
+      const headWrap = strip.querySelector("[data-strip-head-wrap]");
+      if (headWrap && headWrap.style.transform !== transformVal) {
+        headWrap.style.transform = transformVal;
+      }
+
+      const leadPill = strip.querySelector("[data-strip-lead-pill]");
+      if (leadPill && leadPill.style.transform !== transformVal) {
+        leadPill.style.transform = transformVal;
+      }
+
+      const bodyWrap = strip.querySelector("[data-strip-body-wrap]");
+      if (bodyWrap && strip.dataset.calSelected === "1") {
+        const useRoundedLeft = safeDx >= 14;
+        bodyWrap.classList.toggle("rounded-tl-2xl", useRoundedLeft);
+        bodyWrap.classList.toggle("rounded-tl-none", !useRoundedLeft);
+      }
+    }
+
+    function updateCalendarStickyStripLabels() {
+      if (currentView !== "calendar") return;
+      const scroller = document.getElementById("calendarHorizontalScroller");
+      const container = document.getElementById("calendarRollingGrid");
+      if (
+        !scroller ||
+        !container ||
+        !scroller.clientWidth ||
+        typeof scroller.getBoundingClientRect !== "function" ||
+        typeof container.getBoundingClientRect !== "function"
+      ) {
+        return;
+      }
+      const scrollerRect = scroller.getBoundingClientRect();
+      const stageRect = container.getBoundingClientRect();
+      if (!scrollerRect.width || !stageRect.width) return;
+
+      const stickyAnchorInStage = (scrollerRect.left + CAL_STICKY_LEFT_INSET_PX) - stageRect.left;
+      const strips = container.querySelectorAll("[data-event-id]");
+      strips.forEach(strip => {
+        const stripLeft = Number(strip.dataset.calLeft);
+        const stripWidth = Number(strip.dataset.calWidth);
+        if (!Number.isFinite(stripLeft) || !Number.isFinite(stripWidth)) return;
+        const maxTravel = Math.max(0, stripWidth - CAL_STICKY_CLUSTER_FOOTPRINT_PX);
+        const rawDx = stickyAnchorInStage - stripLeft;
+        const nextDx = Math.max(0, Math.min(maxTravel, Math.round(rawDx)));
+        if (String(nextDx) !== strip.dataset.calStickyDx) {
+          syncCalendarStripStickyVisual(strip, nextDx);
+        }
+      });
+    }
+
     function applyCalendarStripVisual(strip, isSelected) {
       if (!strip) return;
+      strip.dataset.calSelected = isSelected ? "1" : "0";
       strip.className = "cal-strip-pill group flex flex-col items-start text-left cursor-pointer select-none transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b80000] rounded-2xl";
+
+      const stickyDx = Number(strip.dataset.calStickyDx) || 0;
+      const leftCornerCls = stickyDx >= 14 ? "rounded-tl-2xl" : "rounded-tl-none";
 
       const headWrap = strip.querySelector("[data-strip-head-wrap]");
       if (headWrap) {
@@ -5640,7 +5704,7 @@
       const bodyWrap = strip.querySelector("[data-strip-body-wrap]");
       if (bodyWrap) {
         bodyWrap.className = isSelected
-          ? "relative z-10 w-full flex-1 px-[2px] py-[2px] rounded-tr-2xl rounded-b-2xl rounded-tl-none border border-[#3f3f3f] bg-[#525252] flex items-stretch box-border transition-colors"
+          ? `relative z-10 w-full flex-1 px-[2px] py-[2px] rounded-tr-2xl rounded-b-2xl ${leftCornerCls} border border-[#3f3f3f] bg-[#525252] flex items-stretch box-border transition-colors`
           : "relative z-10 w-full flex-1 px-[2px] py-[2px] rounded-2xl border border-transparent bg-transparent flex items-stretch box-border transition-colors";
       }
 
@@ -5761,13 +5825,16 @@
           strip.onclick = () => handleCalendarEventChipClick(ev.id);
           strip.style.left = `${leftPx}px`;
           strip.style.width = `${widthPx}px`;
+          strip.dataset.calLeft = String(leftPx);
+          strip.dataset.calWidth = String(widthPx);
+          strip.dataset.calStickyDx = "0";
           strip.innerHTML = `
             <div data-strip-head-wrap>
               <span data-strip-cust>${custShort ? escapeHtml(custShort) : "&nbsp;"}</span>
             </div>
             <div data-strip-body-wrap>
               <div data-strip-body>
-                <div class="w-[34px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] rounded-[10px] bg-white text-[#b80000] shadow-xs tabular-nums">
+                <div data-strip-lead-pill class="w-[34px] shrink-0 flex flex-col items-center justify-center px-0.5 py-[3px] rounded-[10px] bg-white text-[#b80000] shadow-xs tabular-nums">
                   <span class="text-xs font-bold leading-none">${actualLabel}</span>
                   <span aria-hidden="true" class="w-4 h-[1px] bg-[#dad8d8] my-[2px]"></span>
                   <span class="text-xs font-bold leading-none">${plannedLabel}</span>
@@ -5784,6 +5851,7 @@
       });
 
       container.appendChild(lanesStack);
+      updateCalendarStickyStripLabels();
     }
 
     const CAL_MAGNET_IDLE_FALLBACK_MS = 135;
@@ -6110,6 +6178,9 @@
         set targetLeft(v) { calProgrammaticTargetLeft = v; },
         setSuppressed(v) { suppressCalScrollSync = v; }
       });
+      if (!smooth || prefersReducedMotion()) {
+        updateCalendarStickyStripLabels();
+      }
     }
 
     function syncCalendarCenterFromScroll(rebuildEventFooter = true) {
@@ -6153,9 +6224,24 @@
         onRecenter: () => {
           applyCalendarMainSnapMetrics();
           scrollCalendarToDate(selectedDate, false);
+          updateCalendarStickyStripLabels();
         }
       });
       calScrollController.bind();
+
+      const scroller = document.getElementById("calendarHorizontalScroller");
+      if (scroller) {
+        scroller.addEventListener("scroll", () => {
+          if (currentView === "calendar") {
+            updateCalendarStickyStripLabels();
+          }
+        }, { passive: true });
+      }
+      window.addEventListener("resize", () => {
+        if (currentView === "calendar") {
+          updateCalendarStickyStripLabels();
+        }
+      }, { passive: true });
     }
 
     // Startup Initialization
