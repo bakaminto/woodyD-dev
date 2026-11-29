@@ -1,6 +1,6 @@
 {
-  "name": "woodyD",
-  "short_name": "woodyD",
+  "name": "woodyD-dev",
+  "short_name": "woodyD-dev",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#fbf9f9",
