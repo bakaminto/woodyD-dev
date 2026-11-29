@@ -928,7 +928,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D01.0";
+    const APP_VERSION = "D01.1";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1674,6 +1674,16 @@
       }
     }
 
+    function isDeviceAvailableForEvent(store, devId, eventRec, excludeBookingId = null) {
+      if (!store || !devId || !eventRec || !eventRec.out_date || !eventRec.due_date) return false;
+      return !evaluateBookingDateConflicts(
+        getBookingsForDevice(store, devId, excludeBookingId),
+        eventRec.out_date,
+        eventRec.due_date,
+        store
+      ).hasConflict;
+    }
+
     function buildEventHaloHtml(hasPrevSameRow, hasNextSameRow) {
       const leftEdgeClass = hasPrevSameRow ? "-left-[5.5px]" : "-left-[4px] rounded-l-[20px] border-l";
       const rightEdgeClass = hasNextSameRow ? "-right-[5.5px]" : "-right-[4px] rounded-r-[20px] border-r";
@@ -1758,12 +1768,7 @@
         } else {
           const isUnavailableForEvent = Boolean(
             activeEventNeedsDevices &&
-            evaluateBookingDateConflicts(
-              getBookingsForDevice(globalStore, dev.id),
-              activeEvent.out_date,
-              activeEvent.due_date,
-              globalStore
-            ).hasConflict
+            !isDeviceAvailableForEvent(globalStore, dev.id, activeEvent)
           );
           if (isUnavailableForEvent) {
             cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
@@ -2243,6 +2248,17 @@
       return { ...conflicts, capacityBlocked };
     }
 
+    function resolveGridPrefillEvent(devId, activeBooking) {
+      if (originView !== "grid" || activeBooking || !calendarSelectedEventId) return null;
+      const ev = findEventById(globalStore, calendarSelectedEventId);
+      if (!ev || !ev.id || !ev.out_date || !ev.due_date) return null;
+      const todayKey = formatDateInputValue(getTodayAnchor());
+      if (ev.due_date < todayKey) return null;
+      if (getEventAssignmentStatus(globalStore, ev.id).isFull) return null;
+      if (!isDeviceAvailableForEvent(globalStore, devId, ev)) return null;
+      return ev;
+    }
+
     function initDetailView(devId) {
       const dev = (globalStore.devices || []).find(d => d.id === devId);
       const slotEntry = (globalStore.slots || []).find(s => s.device_id === devId);
@@ -2287,11 +2303,21 @@
       document.getElementById("detailHeroLabel").textContent = dev.label;
       document.getElementById("detailHeroSlot").textContent = slotEntry ? slotEntry.slot_tag : "";
       populateDetailEventDropdown(detailBaseline.eventId, activeBooking);
-      const initialEvRec = getSelectedDetailEventRecord();
-      updateDetailEventSelectStyle(initialEvRec);
-      renderDetailReadonlyFields(initialEvRec);
-      updateDetailDateFieldStates();
-      updateDetailVisualState(detailCurrentStatus);
+
+      const prefillEv = resolveGridPrefillEvent(devId, activeBooking);
+      const selectEl = document.getElementById("inputDetailEvent");
+      if (prefillEv && selectEl) {
+        selectEl.value = prefillEv.id;
+      }
+      if (prefillEv && selectEl && selectEl.value === prefillEv.id) {
+        handleDetailInput();
+      } else {
+        const initialEvRec = getSelectedDetailEventRecord();
+        updateDetailEventSelectStyle(initialEvRec);
+        renderDetailReadonlyFields(initialEvRec);
+        updateDetailDateFieldStates();
+        updateDetailVisualState(detailCurrentStatus);
+      }
 
       const btnHeaderSave = document.getElementById("btnHeaderSave");
       btnHeaderSave.onclick = commitDetailSave;
