@@ -122,6 +122,21 @@
       touch-action: manipulation;
     }
 
+    #appBottomFooter.ms-footer-locked {
+      pointer-events: none;
+    }
+
+    #appBottomFooter.ms-footer-locked #calendarEventsHintLeft,
+    #appBottomFooter.ms-footer-locked #calendarEventsHintRight {
+      opacity: 0 !important;
+    }
+
+    #appBottomFooter.ms-footer-locked #calendarEventsTrack > button:not([data-ev-selected="1"]),
+    #appBottomFooter.ms-footer-locked #timelineDaysContainer > button[data-tl-selected="0"] {
+      visibility: hidden;
+      pointer-events: none;
+    }
+
     .timeline-day-spacer {
       flex: 0 0 auto;
       width: calc(50% - 38px);
@@ -953,7 +968,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D01.2";
+    const APP_VERSION = "D01.3";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1805,7 +1820,7 @@
       }
       if (appBottomFooter) {
         appBottomFooter.classList.toggle("pointer-events-none", isMs);
-        appBottomFooter.classList.toggle("opacity-45", isMs);
+        appBottomFooter.classList.toggle("ms-footer-locked", isMs);
         if (typeof appBottomFooter.toggleAttribute === "function") {
           appBottomFooter.toggleAttribute("inert", isMs);
         }
@@ -1833,6 +1848,12 @@
       if (!info || info.availableGreenIds.length === 0) return;
       cancelAllDayRestMagnets();
       cancelPendingCalendarEventsRefresh();
+      scrollTimelineToDate(selectedDate, false);
+      const track = document.getElementById("calendarEventsTrack");
+      const selChip = document.getElementById(`cal_ev_chip_${info.activeEv.id}`);
+      if (track && selChip) {
+        ensureCalendarEventChipInView(track, selChip, !prefersReducedMotion());
+      }
       gridMultiSelectState = {
         active: true,
         eventId: info.activeEv.id,
@@ -4679,6 +4700,35 @@
 
     let calendarEventsRenderedDateKey = null;
 
+    function ensureCalendarEventChipInView(track, chipEl, smooth = true) {
+      if (!track || !chipEl || typeof track.scrollLeft !== "number") return;
+      const clientW = track.clientWidth || 0;
+      const scrollW = track.scrollWidth || 0;
+      if (clientW <= 0) return;
+      const maxScroll = Math.max(0, scrollW - clientW);
+      const currentLeft = Math.min(maxScroll, Math.max(0, track.scrollLeft || 0));
+      const haloPad = 6;
+      const chipW = chipEl.offsetWidth || 0;
+      const chipL = chipEl.offsetLeft || 0;
+      const needLeft = Math.max(0, chipL - haloPad);
+      const needRight = chipL + chipW + haloPad;
+      const viewRight = currentLeft + clientW;
+      let targetLeft = null;
+      if (chipW + haloPad * 2 >= clientW || needLeft < currentLeft) {
+        targetLeft = needLeft;
+      } else if (needRight > viewRight) {
+        targetLeft = Math.min(maxScroll, needRight - clientW);
+      }
+      if (targetLeft !== null) {
+        calendarEventsPreservedScrollLeft = targetLeft;
+        if (typeof track.scrollTo === "function") {
+          track.scrollTo({ left: targetLeft, behavior: (smooth && !prefersReducedMotion()) ? "smooth" : "auto" });
+        } else {
+          track.scrollLeft = targetLeft;
+        }
+      }
+    }
+
     function renderCalendarEventFooter(mode = "preserve") {
       const track = document.getElementById("calendarEventsTrack");
       if (!track) return;
@@ -4756,6 +4806,7 @@
         chip.type = "button";
         chip.id = `cal_ev_chip_${ev.id}`;
         chip.dataset.eventId = ev.id;
+        chip.dataset.evSelected = isSelected ? "1" : "0";
         chip.onclick = () => handleCalendarEventChipClick(ev.id);
         chip.className = `relative group shrink-0 min-w-[160px] max-w-[240px] cursor-pointer select-none focus:outline-none${edgeMarginClass}`;
 
@@ -4812,29 +4863,7 @@
         }
       } else if (scrollMode === "intoView" && selectedChipEl && typeof track.scrollLeft === "number") {
         track.scrollLeft = clampedPrevLeft;
-        if (clientW > 0) {
-          const haloPad = 6;
-          const chipW = selectedChipEl.offsetWidth || 0;
-          const chipL = selectedChipEl.offsetLeft || 0;
-          const needLeft = Math.max(0, chipL - haloPad);
-          const needRight = chipL + chipW + haloPad;
-          const viewLeft = clampedPrevLeft;
-          const viewRight = viewLeft + clientW;
-          let targetLeft = null;
-          if (chipW + haloPad * 2 >= clientW || needLeft < viewLeft) {
-            targetLeft = needLeft;
-          } else if (needRight > viewRight) {
-            targetLeft = Math.min(maxScroll, needRight - clientW);
-          }
-          if (targetLeft !== null) {
-            calendarEventsPreservedScrollLeft = targetLeft;
-            if (typeof track.scrollTo === "function") {
-              track.scrollTo({ left: targetLeft, behavior: "smooth" });
-            } else {
-              track.scrollLeft = targetLeft;
-            }
-          }
-        }
+        ensureCalendarEventChipInView(track, selectedChipEl, true);
       } else if (typeof track.scrollLeft === "number") {
         track.scrollLeft = clampedPrevLeft;
       }
