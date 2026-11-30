@@ -73,6 +73,9 @@
     }
 
     #timelineDaysContainer.tl-in-unified-scroller {
+      grid-area: 1 / 1;
+      position: relative;
+      z-index: 10;
       display: grid !important;
       grid-auto-flow: column;
       grid-auto-columns: 72px;
@@ -168,9 +171,65 @@
       box-sizing: border-box;
     }
 
-    .timeline-day-btn[data-tl-selected="1"] {
-      border-color: #3f3f3f;
-      background-color: #525252;
+    .tl-center-viewfinder,
+    .cal-days-viewfinder {
+      width: 72px;
+      height: 86px;
+      border-radius: 1rem;
+      border: 1px solid #3f3f3f;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: transparent;
+      pointer-events: none;
+      z-index: 20;
+      box-sizing: border-box;
+    }
+
+    .tl-center-viewfinder {
+      position: absolute;
+      top: 1px;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    .cal-days-viewfinder {
+      grid-area: 1 / 1;
+      align-self: start;
+      justify-self: start;
+      position: sticky;
+      left: calc(50% - 36px);
+      margin-top: 1px;
+    }
+
+    .tl-vf-weekday {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 17px;
+      padding: 3px 4px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      line-height: 11px;
+      text-align: center;
+      color: #ffffff;
+      box-sizing: border-box;
+    }
+
+    .tl-vf-red-window {
+      position: relative;
+      z-index: 1;
+      width: 64px;
+      height: 64px;
+      border-radius: 0.75rem;
+      border: 6px solid #b80000;
+      background: transparent;
+      box-shadow: 0 0 0 30px #525252;
+      box-sizing: border-box;
+      flex-shrink: 0;
     }
 
     .tl-day-weekday {
@@ -188,10 +247,6 @@
 
     .timeline-day-btn[data-tl-past="1"] .tl-day-weekday {
       color: #9e9e9e;
-    }
-
-    .timeline-day-btn[data-tl-selected="1"] .tl-day-weekday {
-      color: #ffffff;
     }
 
     .timeline-day-box {
@@ -214,10 +269,6 @@
     #timelineDaysContainer.tl-bars-visible .timeline-day-box {
       justify-content: flex-end;
       padding: 5px 5px 9px 5px;
-    }
-
-    #timelineDaysContainer.tl-bars-visible .timeline-day-btn[data-tl-selected="1"] .timeline-day-box {
-      padding: 0 0 4px 0;
     }
 
     .tl-day-num-wrap {
@@ -266,9 +317,8 @@
 
     .timeline-day-btn[data-tl-selected="1"] .timeline-day-box {
       background-color: #ffffff;
-      border: 6px solid #b80000;
-      padding: 0;
-      box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+      border-color: #e9e8e7;
+      box-shadow: none;
     }
 
     .tl-day-num {
@@ -304,6 +354,7 @@
     }
 
     #viewCalendar {
+      position: relative;
       display: flex;
       flex-direction: column;
       flex: 1 1 0%;
@@ -314,8 +365,24 @@
       display: none;
     }
 
+    #calCenterIndicatorBar {
+      position: absolute;
+      top: 0;
+      bottom: 194px;
+      left: 50%;
+      width: 72px;
+      transform: translateX(-50%);
+      border-radius: 0.75rem;
+      background-color: rgba(82, 82, 82, 0.045);
+      border: 1px solid rgba(82, 82, 82, 0.25);
+      pointer-events: none;
+      z-index: 0;
+      box-sizing: border-box;
+    }
+
     #calendarHorizontalScroller {
       position: relative;
+      z-index: 1;
       display: flex;
       align-items: stretch;
       gap: 2px;
@@ -323,11 +390,10 @@
       min-height: 0;
       width: 100%;
       overflow-x: auto;
-      overflow-y: hidden;
-      overscroll-behavior-x: contain;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       touch-action: manipulation;
       scroll-snap-type: none;
-      contain: layout style;
     }
 
     .cal-day-spacer {
@@ -341,17 +407,15 @@
       flex: 0 0 auto;
       display: flex;
       flex-direction: column;
-      min-height: 0;
+      min-height: 100%;
       box-sizing: border-box;
     }
 
     #calendarStripsViewport {
-      flex: 1 1 0%;
+      flex: 1 0 auto;
       min-height: 0;
       width: 100%;
-      overflow-y: auto;
-      overflow-x: visible;
-      overscroll-behavior-y: contain;
+      overflow: visible;
       display: flex;
       flex-direction: column;
     }
@@ -363,22 +427,31 @@
       display: flex;
       flex-direction: column;
       justify-content: flex-start;
-      contain: layout style;
       box-sizing: border-box;
     }
 
     #calendarEventsBandSpacer {
       flex: 0 0 auto;
+      position: sticky;
+      bottom: 88px;
+      z-index: 25;
       height: 106px;
+      background-color: #fbf9f9;
       pointer-events: none;
     }
 
     #calendarDaysMount {
       flex: 0 0 auto;
+      position: sticky;
+      bottom: 0;
+      z-index: 30;
       height: 88px;
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 88px;
       align-items: center;
       width: 100%;
+      background-color: #fbf9f9;
       box-sizing: border-box;
     }
 
@@ -415,20 +488,8 @@
 
     .cal-day-col[data-cal-today="1"] {
       border-radius: 0.75rem;
-      background-color: rgba(245, 244, 244, 0.75);
-      border: 1px solid rgba(227, 225, 225, 0.85);
-    }
-
-    .cal-day-col[data-cal-selected="1"] {
-      border-radius: 0.75rem;
-      background-color: rgba(82, 82, 82, 0.045);
-      border: 1px solid rgba(82, 82, 82, 0.25);
-    }
-
-    .cal-day-col[data-cal-today="1"][data-cal-selected="1"] {
-      border-radius: 0.75rem;
-      background-color: rgba(245, 244, 244, 0.9);
-      border: 1px solid rgba(82, 82, 82, 0.3);
+      background-color: rgba(245, 244, 244, 0.45);
+      border: 1px solid rgba(227, 225, 225, 0.75);
     }
 
     .cal-lanes-stack {
@@ -458,7 +519,31 @@
       bottom: 0;
       z-index: 10;
       pointer-events: auto;
+      overflow: visible;
       box-sizing: border-box;
+    }
+
+    .cal-strip-head-track {
+      position: relative;
+      z-index: 20;
+      width: 100%;
+      padding-right: 10px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-start;
+      pointer-events: none;
+      box-sizing: border-box;
+    }
+
+    .cal-strip-pill [data-strip-head-wrap] {
+      position: sticky;
+      left: 6px;
+      pointer-events: auto;
+    }
+
+    .cal-strip-pill [data-strip-lead-pill] {
+      position: sticky;
+      left: 12px;
     }
 
     main.cal-scroll-active {
@@ -622,6 +707,7 @@
 
     <!-- VIEW 1C: CALENDAR VIEW (UNIFIED HORIZONTAL TIMELINE: CENTERED STRIPS + FOOTER DAYS) -->
     <section id="viewCalendar" class="max-w-md mx-auto w-full">
+      <div id="calCenterIndicatorBar" aria-hidden="true"></div>
       <div id="calendarHorizontalScroller" tabindex="0" role="region" aria-label="Event calendar timeline" class="no-scrollbar focus:outline-none">
         <div class="cal-day-spacer" aria-hidden="true"></div>
         <div id="calendarUnifiedStage" class="cal-unified-stage">
@@ -629,7 +715,12 @@
             <div id="calendarRollingGrid" class="cal-horizontal-stage"></div>
           </div>
           <div id="calendarEventsBandSpacer" aria-hidden="true"></div>
-          <div id="calendarDaysMount"></div>
+          <div id="calendarDaysMount">
+            <div id="calDaysFrameBack" aria-hidden="true" class="cal-days-viewfinder">
+              <span id="calDaysViewfinderWeekday" class="tl-vf-weekday"></span>
+              <div id="calDaysFrameBezel" class="tl-vf-red-window"></div>
+            </div>
+          </div>
         </div>
         <div class="cal-day-spacer" aria-hidden="true"></div>
       </div>
@@ -749,10 +840,14 @@
 
       <!-- Bottom Row (Grid, Calendar & List): Horizontal Day Carousel -->
       <div id="timelineFooter" class="hidden">
-        <div id="timelineFooterInner">
+        <div id="timelineFooterInner" class="relative">
           <!-- Scrollable day badges matching Calendar day strip across Grid, Calendar & List -->
           <div id="timelineDaysContainer" tabindex="0" role="region" aria-label="Date timeline"
-            class="relative h-[88px] flex items-center overflow-x-auto no-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b80000] rounded-xl"></div>
+            class="relative z-10 h-[88px] flex items-center overflow-x-auto no-scrollbar focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b80000] rounded-xl"></div>
+          <div id="tlCenterBackplate" aria-hidden="true" class="tl-center-viewfinder">
+            <span id="tlCenterViewfinderWeekday" class="tl-vf-weekday"></span>
+            <div id="tlCenterRedBezel" class="tl-vf-red-window"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -968,7 +1063,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D01.4";
+    const APP_VERSION = "D01.5";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1681,17 +1776,16 @@
           updateTimelineFooter({ skipScroll: true });
           scrollCalendarToDate(selectedDate, false);
           if (mainEl) mainEl.scrollTop = 0;
-          const stripsViewport = document.getElementById("calendarStripsViewport");
-          if (stripsViewport) {
-            stripsViewport.scrollTop = Math.max(0, Math.round((stripsViewport.scrollHeight - stripsViewport.clientHeight) / 2));
+          const calScroller = document.getElementById("calendarHorizontalScroller");
+          if (calScroller) {
+            calScroller.scrollTop = Math.max(0, Math.round((calScroller.scrollHeight - calScroller.clientHeight) / 2));
           }
           requestAnimationFrame(() => {
             applyCalendarMainSnapMetrics();
             renderCalendarEventFooter(evScrollMode);
             scrollCalendarToDate(selectedDate, false);
-            updateCalendarStickyStripLabels();
-            if (stripsViewport) {
-              stripsViewport.scrollTop = Math.max(0, Math.round((stripsViewport.scrollHeight - stripsViewport.clientHeight) / 2));
+            if (calScroller) {
+              calScroller.scrollTop = Math.max(0, Math.round((calScroller.scrollHeight - calScroller.clientHeight) / 2));
             }
           });
         }
@@ -4634,19 +4728,20 @@
 
     function ensureCalendarStripVerticallyInView(evId) {
       if (currentView !== "calendar" || !evId) return;
-      const viewportEl = document.getElementById("calendarStripsViewport");
+      const scrollerEl = document.getElementById("calendarHorizontalScroller");
       const stripEl = document.getElementById(`cal_strip_${evId}`);
-      if (!viewportEl || !stripEl || viewportEl.scrollHeight <= viewportEl.clientHeight + 2) return;
-      const vpRect = viewportEl.getBoundingClientRect();
+      if (!scrollerEl || !stripEl || scrollerEl.scrollHeight <= scrollerEl.clientHeight + 2) return;
+      const { headerBottom, footerTop } = getCalendarVisibleBounds();
+      const scrollerRect = scrollerEl.getBoundingClientRect();
       const stripRect = stripEl.getBoundingClientRect();
-      const topLimit = vpRect.top + 8;
-      const bottomLimit = vpRect.bottom - 8;
+      const topLimit = Math.max(scrollerRect.top, headerBottom) + 8;
+      const bottomLimit = Math.min(scrollerRect.bottom, footerTop) - 8;
       if (stripRect.top < topLimit) {
-        const targetTop = Math.max(0, viewportEl.scrollTop - (topLimit - stripRect.top));
-        viewportEl.scrollTo({ top: targetTop, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+        const targetTop = Math.max(0, scrollerEl.scrollTop - (topLimit - stripRect.top));
+        scrollerEl.scrollTo({ top: targetTop, behavior: prefersReducedMotion() ? "auto" : "smooth" });
       } else if (stripRect.bottom > bottomLimit) {
-        const targetTop = Math.max(0, viewportEl.scrollTop + (stripRect.bottom - bottomLimit));
-        viewportEl.scrollTo({ top: targetTop, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+        const targetTop = Math.max(0, scrollerEl.scrollTop + (stripRect.bottom - bottomLimit));
+        scrollerEl.scrollTo({ top: targetTop, behavior: prefersReducedMotion() ? "auto" : "smooth" });
       }
     }
 
@@ -4675,15 +4770,20 @@
       );
 
       if (needsScrollToEvent) {
-        const outDt = parseDateKey(ev.out_date);
-        if (outDt) {
-          selectedDate = outDt;
-          calendarSelectedDateKey = ev.out_date;
+        const todayKey = formatDateInputValue(getTodayAnchor());
+        const hasValidDue = Boolean(ev.due_date && ev.due_date >= ev.out_date);
+        const targetKey = !calendarSelectedDateKey
+          ? ((hasValidDue && ev.due_date < todayKey) ? ev.due_date : ev.out_date)
+          : ((hasValidDue && calendarSelectedDateKey > ev.due_date) ? ev.due_date : ev.out_date);
+        const targetDt = parseDateKey(targetKey);
+        if (targetDt) {
+          selectedDate = targetDt;
+          calendarSelectedDateKey = targetKey;
           if (currentView === "calendar") {
-            updateCalendarSelectedDay(ev.out_date);
-            renderHeaderCalendarBadge(outDt.getFullYear(), outDt.getMonth());
+            updateCalendarSelectedDay(targetKey);
+            renderHeaderCalendarBadge(targetDt.getFullYear(), targetDt.getMonth());
             updateTimelineFooter({ skipScroll: true });
-            scrollCalendarToDate(outDt, true);
+            scrollCalendarToDate(targetDt, true);
           } else {
             updateTimelineFooter({ smooth: true });
           }
@@ -5261,6 +5361,15 @@
       });
     }
 
+    function updateTimelineViewfinderWeekday(dateObj = selectedDate) {
+      const dt = (dateObj instanceof Date && !isNaN(dateObj.getTime())) ? dateObj : getTodayAnchor();
+      const dayLabel = DAY_NAMES[(dt.getDay() + 6) % 7];
+      const tlEl = document.getElementById("tlCenterViewfinderWeekday");
+      if (tlEl && tlEl.textContent !== dayLabel) tlEl.textContent = dayLabel;
+      const calEl = document.getElementById("calDaysViewfinderWeekday");
+      if (calEl && calEl.textContent !== dayLabel) calEl.textContent = dayLabel;
+    }
+
     // Update Timeline Carousel & Active Center Day
     function updateTimelineFooter(options = {}) {
       const { smooth = false, skipScroll = false } = options;
@@ -5342,7 +5451,8 @@
         scrollTimelineToDate(selectedDate, smooth);
       }
 
-      // Top Toggle Month / Date text
+      // Top Toggle Month / Date text & stationary viewfinder header
+      updateTimelineViewfinderWeekday(selectedDate);
       updateHeaderCenterBadge();
     }
 
@@ -5622,78 +5732,42 @@
       }
     }
 
-    const CAL_STICKY_LEFT_INSET_PX = 6;
-    const CAL_STICKY_CLUSTER_FOOTPRINT_PX = 56;
-
-    function syncCalendarStripStickyVisual(strip, dx) {
-      if (!strip) return;
-      const safeDx = Math.max(0, Math.round(Number(dx) || 0));
-      strip.dataset.calStickyDx = String(safeDx);
-      const transformVal = safeDx > 0 ? `translate3d(${safeDx}px, 0, 0)` : "";
-
-      const headWrap = strip.querySelector("[data-strip-head-wrap]");
-      if (headWrap && headWrap.style.transform !== transformVal) {
-        headWrap.style.transform = transformVal;
+    const CAL_STRIP_TONE_CLASSES = {
+      grey: {
+        bg: "bg-[#eae8e8]",
+        unselectedBorder: "border-[#dad8d8] group-hover:border-[#c8c5c5]"
+      },
+      out: {
+        bg: "bg-[#fbc02d]",
+        unselectedBorder: "border-[#e0a800] group-hover:border-[#ca9600]"
+      },
+      light: {
+        bg: "bg-[#fbe2a7]",
+        unselectedBorder: "border-[#ecd18d] group-hover:border-[#dfc074]"
       }
+    };
 
-      const leadPill = strip.querySelector("[data-strip-lead-pill]");
-      if (leadPill && leadPill.style.transform !== transformVal) {
-        leadPill.style.transform = transformVal;
+    /** Map event date span and assigned device count to Calendar strip fill tone. */
+    function getCalendarStripTone(ev, deviceCount, todayKey) {
+      if (!deviceCount || deviceCount <= 0) return "grey";
+      if (ev && ev.out_date && ev.due_date && ev.out_date <= todayKey && todayKey <= ev.due_date) {
+        return "out";
       }
-
-      const bodyWrap = strip.querySelector("[data-strip-body-wrap]");
-      if (bodyWrap && strip.dataset.calSelected === "1") {
-        const useRoundedLeft = safeDx >= 14;
-        bodyWrap.classList.toggle("rounded-tl-2xl", useRoundedLeft);
-        bodyWrap.classList.toggle("rounded-tl-none", !useRoundedLeft);
-      }
-    }
-
-    function updateCalendarStickyStripLabels() {
-      if (currentView !== "calendar") return;
-      const scroller = document.getElementById("calendarHorizontalScroller");
-      const container = document.getElementById("calendarRollingGrid");
-      if (
-        !scroller ||
-        !container ||
-        !scroller.clientWidth ||
-        typeof scroller.getBoundingClientRect !== "function" ||
-        typeof container.getBoundingClientRect !== "function"
-      ) {
-        return;
-      }
-      const scrollerRect = scroller.getBoundingClientRect();
-      const stageRect = container.getBoundingClientRect();
-      if (!scrollerRect.width || !stageRect.width) return;
-
-      const stickyAnchorInStage = (scrollerRect.left + CAL_STICKY_LEFT_INSET_PX) - stageRect.left;
-      const strips = container.querySelectorAll("[data-event-id]");
-      strips.forEach(strip => {
-        const stripLeft = Number(strip.dataset.calLeft);
-        const stripWidth = Number(strip.dataset.calWidth);
-        if (!Number.isFinite(stripLeft) || !Number.isFinite(stripWidth)) return;
-        const maxTravel = Math.max(0, stripWidth - CAL_STICKY_CLUSTER_FOOTPRINT_PX);
-        const rawDx = stickyAnchorInStage - stripLeft;
-        const nextDx = Math.max(0, Math.min(maxTravel, Math.round(rawDx)));
-        if (String(nextDx) !== strip.dataset.calStickyDx) {
-          syncCalendarStripStickyVisual(strip, nextDx);
-        }
-      });
+      return "light";
     }
 
     function applyCalendarStripVisual(strip, isSelected) {
       if (!strip) return;
       strip.dataset.calSelected = isSelected ? "1" : "0";
-      strip.className = "cal-strip-pill group flex flex-col items-start text-left cursor-pointer select-none transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b80000] rounded-2xl";
-
-      const stickyDx = Number(strip.dataset.calStickyDx) || 0;
-      const leftCornerCls = stickyDx >= 14 ? "rounded-tl-2xl" : "rounded-tl-none";
+      const toneKey = (strip.dataset.calTone && CAL_STRIP_TONE_CLASSES[strip.dataset.calTone]) ? strip.dataset.calTone : "grey";
+      const tone = CAL_STRIP_TONE_CLASSES[toneKey];
+      strip.className = "cal-strip-pill group flex flex-col items-stretch text-left cursor-pointer select-none transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b80000] rounded-2xl";
 
       const headWrap = strip.querySelector("[data-strip-head-wrap]");
       if (headWrap) {
         headWrap.className = isSelected
-          ? "relative z-20 w-[46px] h-[16px] px-1 pt-[2px] pb-[3px] -mb-[1px] rounded-t-xl border-t border-x border-[#3f3f3f] bg-[#525252] flex items-center justify-center box-border"
-          : "relative z-20 w-[46px] h-[16px] px-1 pt-[2px] pb-[3px] -mb-[1px] rounded-t-xl border-t border-x border-transparent bg-transparent flex items-center justify-center box-border";
+          ? "relative z-20 w-[46px] shrink-0 h-[16px] px-1 pt-[2px] pb-[3px] -mb-[1px] rounded-t-xl border-t border-x border-[#3f3f3f] bg-[#525252] flex items-center justify-center box-border"
+          : "relative z-20 w-[46px] shrink-0 h-[16px] px-1 pt-[2px] pb-[3px] -mb-[1px] rounded-t-xl border-t border-x border-transparent bg-transparent flex items-center justify-center box-border";
       }
 
       const custEl = strip.querySelector("[data-strip-cust]");
@@ -5704,15 +5778,15 @@
       const bodyWrap = strip.querySelector("[data-strip-body-wrap]");
       if (bodyWrap) {
         bodyWrap.className = isSelected
-          ? `relative z-10 w-full flex-1 px-[2px] py-[2px] rounded-tr-2xl rounded-b-2xl ${leftCornerCls} border border-[#3f3f3f] bg-[#525252] flex items-stretch box-border transition-colors`
+          ? "relative z-10 w-full flex-1 px-[2px] py-[2px] rounded-tr-2xl rounded-b-2xl rounded-tl-none border border-[#3f3f3f] bg-[#525252] flex items-stretch box-border transition-colors"
           : "relative z-10 w-full flex-1 px-[2px] py-[2px] rounded-2xl border border-transparent bg-transparent flex items-stretch box-border transition-colors";
       }
 
       const bodyEl = strip.querySelector("[data-strip-body]");
       if (bodyEl) {
         bodyEl.className = isSelected
-          ? "w-full h-full rounded-xl bg-[#eae8e8] border border-transparent shadow-sm p-[2px] flex items-center gap-1 transition-colors box-border"
-          : "w-full h-full rounded-xl bg-[#eae8e8] border border-[#dad8d8] group-hover:border-[#c8c5c5] shadow-xs p-[2px] flex items-center gap-1 transition-colors box-border";
+          ? `w-full h-full rounded-xl ${tone.bg} border border-transparent shadow-sm pt-[2px] pb-[2px] pl-[2px] pr-[12px] flex items-center gap-1 transition-colors box-border`
+          : `w-full h-full rounded-xl ${tone.bg} border ${tone.unselectedBorder} shadow-xs pt-[2px] pb-[2px] pl-[2px] pr-[12px] flex items-center gap-1 transition-colors box-border`;
       }
     }
 
@@ -5814,23 +5888,30 @@
 
           const leftPx = getCalendarSlotStartPx(startSlot);
           const rightPx = getCalendarSlotEndPx(endSlot);
-          const widthPx = Math.max(54, rightPx - leftPx);
+          const widthPx = Math.max(56, rightPx - leftPx);
 
-          const strip = document.createElement("button");
-          strip.type = "button";
+          const strip = document.createElement("div");
+          strip.setAttribute("role", "button");
+          strip.tabIndex = 0;
           strip.id = `cal_strip_${ev.id}`;
           strip.dataset.eventId = ev.id;
+          strip.dataset.calTone = getCalendarStripTone(ev, deviceCount, todayKey);
           strip.title = `${titleLabel} (${actualLabel}/${plannedLabel})`;
           strip.setAttribute("aria-label", `${titleLabel}, ${actualLabel} of ${plannedLabel} devices, ${ev.out_date} to ${ev.due_date}`);
           strip.onclick = () => handleCalendarEventChipClick(ev.id);
+          strip.onkeydown = (e) => {
+            if (e && (e.key === "Enter" || e.key === " ")) {
+              e.preventDefault();
+              handleCalendarEventChipClick(ev.id);
+            }
+          };
           strip.style.left = `${leftPx}px`;
           strip.style.width = `${widthPx}px`;
-          strip.dataset.calLeft = String(leftPx);
-          strip.dataset.calWidth = String(widthPx);
-          strip.dataset.calStickyDx = "0";
           strip.innerHTML = `
-            <div data-strip-head-wrap>
-              <span data-strip-cust>${custShort ? escapeHtml(custShort) : "&nbsp;"}</span>
+            <div class="cal-strip-head-track">
+              <div data-strip-head-wrap>
+                <span data-strip-cust>${custShort ? escapeHtml(custShort) : "&nbsp;"}</span>
+              </div>
             </div>
             <div data-strip-body-wrap>
               <div data-strip-body>
@@ -5851,7 +5932,6 @@
       });
 
       container.appendChild(lanesStack);
-      updateCalendarStickyStripLabels();
     }
 
     const CAL_MAGNET_IDLE_FALLBACK_MS = 135;
@@ -6178,9 +6258,6 @@
         set targetLeft(v) { calProgrammaticTargetLeft = v; },
         setSuppressed(v) { suppressCalScrollSync = v; }
       });
-      if (!smooth || prefersReducedMotion()) {
-        updateCalendarStickyStripLabels();
-      }
     }
 
     function syncCalendarCenterFromScroll(rebuildEventFooter = true) {
@@ -6224,24 +6301,9 @@
         onRecenter: () => {
           applyCalendarMainSnapMetrics();
           scrollCalendarToDate(selectedDate, false);
-          updateCalendarStickyStripLabels();
         }
       });
       calScrollController.bind();
-
-      const scroller = document.getElementById("calendarHorizontalScroller");
-      if (scroller) {
-        scroller.addEventListener("scroll", () => {
-          if (currentView === "calendar") {
-            updateCalendarStickyStripLabels();
-          }
-        }, { passive: true });
-      }
-      window.addEventListener("resize", () => {
-        if (currentView === "calendar") {
-          updateCalendarStickyStripLabels();
-        }
-      }, { passive: true });
     }
 
     // Startup Initialization
