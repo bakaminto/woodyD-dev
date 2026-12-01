@@ -1063,7 +1063,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D01.5";
+    const APP_VERSION = "D02.0";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1947,7 +1947,7 @@
       const track = document.getElementById("calendarEventsTrack");
       const selChip = document.getElementById(`cal_ev_chip_${info.activeEv.id}`);
       if (track && selChip) {
-        ensureCalendarEventChipInView(track, selChip, !prefersReducedMotion());
+        ensureCalendarEventChipInView(track, selChip, false);
       }
       gridMultiSelectState = {
         active: true,
