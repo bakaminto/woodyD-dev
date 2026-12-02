@@ -575,15 +575,6 @@
       <!-- Main Navigation Toggle (Grid / List / Calendar Views) -->
       <div id="navMain" class="flex flex-col gap-6 w-full">
         <div id="navMainBarRow" class="relative flex items-center justify-center w-full">
-          <div class="absolute left-0 flex items-center">
-            <button type="button" id="btnGridMultiSelect" onclick="enterGridMultiSelect()"
-              class="hidden w-10 h-10 flex items-center justify-center text-[#5d403b] hover:text-[#1b1c1c] active:scale-95 transition-all cursor-pointer rounded-xl"
-              aria-label="Multi-select devices" title="Select devices for event">
-              <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                <path d="M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12zM12.47 14 9 10.5l1.4-1.41 2.07 2.08L17.6 6 19 7.41 12.47 14zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z" />
-              </svg>
-            </button>
-          </div>
           <!-- Stepped Segmented Toggle: Grid (Left) | Month (Center Tower) | List (Right) -->
           <div class="flex items-center select-none">
             <!-- Left Wing: Grid Housing -->
@@ -823,7 +814,7 @@
       <!-- Top Row (Grid & Calendar): Horizontal Event Carousel -->
       <div id="calendarFooter" class="relative">
         <div id="calendarEventsTrack" role="region" aria-label="Events timeline"
-          class="relative h-[88px] flex items-center gap-2.5 overflow-x-auto no-scrollbar px-0.5"></div>
+          class="relative h-[88px] flex items-center gap-2.5 overflow-x-auto no-scrollbar px-0"></div>
         <div id="calendarEventsHintLeft" aria-hidden="true"
           class="pointer-events-none opacity-0 transition-opacity duration-150 absolute inset-y-0 left-0 z-20 flex items-center pl-0.5 pr-3 bg-gradient-to-r from-[#fbf9f9] via-[#fbf9f9]/85 to-transparent">
           <span class="w-6 h-7 rounded-full bg-white/95 border border-[#cfcdcc] shadow-sm flex items-center justify-center text-[#5d403b]">
@@ -1063,7 +1054,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D02.0";
+    const APP_VERSION = "D02.1";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1736,7 +1727,7 @@
               calendarSelectedEventId = null;
             }
           }
-          const evScrollMode = calendarSelectedEventId ? "intoView" : "preserve";
+          const evScrollMode = calendarSelectedEventId ? "centerSelectedInstant" : "preserve";
           tabGrid.className = "px-3.5 h-7 rounded-xl text-xs font-bold bg-white text-[#b80000] shadow-sm transition-all cursor-pointer flex items-center justify-center";
           updateHeaderCenterBadge();
           document.getElementById("viewGrid").classList.remove("hidden");
@@ -1765,7 +1756,7 @@
               calendarSelectedEventId = null;
             }
           }
-          const evScrollMode = calendarSelectedEventId ? "intoView" : "preserve";
+          const evScrollMode = calendarSelectedEventId ? "centerSelectedInstant" : "preserve";
           tabMonth.className = "w-[92px] h-12 rounded-xl font-bold bg-white text-[#b80000] shadow-sm transition-all cursor-pointer flex flex-col items-center justify-center whitespace-nowrap";
           updateHeaderCenterBadge();
           document.getElementById("viewCalendar").classList.remove("hidden");
@@ -1864,7 +1855,7 @@
       const activeEv = findEventById(globalStore, eventId);
       if (!activeEv || !activeEv.id || !activeEv.out_date || !activeEv.due_date) return null;
       const todayKey = formatDateInputValue(getTodayAnchor());
-      if (activeEv.due_date < todayKey) return null;
+      const isPastEvent = activeEv.due_date < todayKey;
       const plannedCount = getEventPlannedCount(activeEv);
       if (plannedCount <= 0) return null;
       const dateKey = formatDateInputValue(selectedDate);
@@ -1880,23 +1871,16 @@
         const { state, booking } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
         if (booking && booking.event_id === activeEv.id) {
           assignedIds.push(dev.id);
-        } else if (state === "office" && isDeviceAvailableForEvent(globalStore, dev.id, activeEv)) {
+        } else if (!isPastEvent && state === "office" && isDeviceAvailableForEvent(globalStore, dev.id, activeEv)) {
           availableGreenIds.push(dev.id);
         }
       });
-      return { activeEv, plannedCount, assignedIds, availableGreenIds };
-    }
-
-    function canShowGridMultiSelect() {
-      if (currentView !== "grid" || gridMultiSelectState.active || !calendarSelectedEventId) return false;
-      const info = getGridMultiSelectCandidates(calendarSelectedEventId);
-      return Boolean(info && info.availableGreenIds.length > 0);
+      return { activeEv, isPastEvent, plannedCount, assignedIds, availableGreenIds };
     }
 
     function updateGridMultiSelectUiState() {
       const navMainBarRow = document.getElementById("navMainBarRow");
       const navMultiSelectRow = document.getElementById("navMultiSelectRow");
-      const btnMultiSelect = document.getElementById("btnGridMultiSelect");
       const counterTextEl = document.getElementById("multiSelectCounterText");
       const btnSave = document.getElementById("btnMultiSelectSave");
       const appBottomFooter = document.getElementById("appBottomFooter");
@@ -1910,9 +1894,6 @@
 
       if (navMainBarRow) navMainBarRow.classList.toggle("hidden", isMs);
       if (navMultiSelectRow) navMultiSelectRow.classList.toggle("hidden", !isMs);
-      if (btnMultiSelect) {
-        btnMultiSelect.classList.toggle("hidden", isMs || !canShowGridMultiSelect());
-      }
       if (appBottomFooter) {
         appBottomFooter.classList.toggle("pointer-events-none", isMs);
         appBottomFooter.classList.toggle("ms-footer-locked", isMs);
@@ -1940,14 +1921,15 @@
     function enterGridMultiSelect() {
       if (currentView !== "grid" || !calendarSelectedEventId) return;
       const info = getGridMultiSelectCandidates(calendarSelectedEventId);
-      if (!info || info.availableGreenIds.length === 0) return;
+      if (!info || (info.availableGreenIds.length === 0 && info.assignedIds.length === 0)) return;
       cancelAllDayRestMagnets();
       cancelPendingCalendarEventsRefresh();
       scrollTimelineToDate(selectedDate, false);
       const track = document.getElementById("calendarEventsTrack");
       const selChip = document.getElementById(`cal_ev_chip_${info.activeEv.id}`);
       if (track && selChip) {
-        ensureCalendarEventChipInView(track, selChip, false);
+        updateCalendarEventsSpacers(track);
+        centerCalendarEventChipInTrack(track, selChip, false);
       }
       gridMultiSelectState = {
         active: true,
@@ -2002,30 +1984,34 @@
         );
       }
 
+      const todayKey = formatDateInputValue(getTodayAnchor());
+      const isPastEvent = Boolean(activeEv.due_date && activeEv.due_date < todayKey);
       const currentCount = getBookingsForEvent(globalStore, activeEv.id).length;
       let nextCount = currentCount;
       const custName = getEventCustomerName(globalStore, activeEv);
-      selected.forEach(devId => {
-        if (baseline.has(devId)) return;
-        if (nextCount >= gridMultiSelectState.plannedCount) return;
-        if (!isDeviceAvailableForEvent(globalStore, devId, activeEv)) return;
-        globalStore.bookings.push({
-          id: `bk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${nextCount}`,
-          device_id: devId,
-          event_id: activeEv.id,
-          customer_id: activeEv.customer_id,
-          customer: custName,
-          event: activeEv.name,
-          out_date: activeEv.out_date,
-          due_date: activeEv.due_date
+      if (!isPastEvent) {
+        selected.forEach(devId => {
+          if (baseline.has(devId)) return;
+          if (nextCount >= gridMultiSelectState.plannedCount) return;
+          if (!isDeviceAvailableForEvent(globalStore, devId, activeEv)) return;
+          globalStore.bookings.push({
+            id: `bk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${nextCount}`,
+            device_id: devId,
+            event_id: activeEv.id,
+            customer_id: activeEv.customer_id,
+            customer: custName,
+            event: activeEv.name,
+            out_date: activeEv.out_date,
+            due_date: activeEv.due_date
+          });
+          nextCount++;
         });
-        nextCount++;
-      });
+      }
 
       saveStore(globalStore);
       resetGridMultiSelectState();
+      renderCalendarEventFooter(calendarSelectedEventId ? "centerSelectedInstant" : "preserve");
       renderGridView();
-      renderCalendarEventFooter("preserve");
       updateTimelineFooter({ skipScroll: true });
     }
 
@@ -2049,6 +2035,12 @@
         resetGridMultiSelectState();
       }
       const isMultiSelect = Boolean(gridMultiSelectState.active && activeEvent);
+      const isPastActiveEvent = Boolean(activeEvent && activeEvent.due_date && activeEvent.due_date < todayKey);
+      const multiSelectInfo = (!isMultiSelect && activeEvent) ? getGridMultiSelectCandidates(activeEvent.id) : null;
+      const canEnterMultiSelect = Boolean(
+        multiSelectInfo &&
+        (multiSelectInfo.availableGreenIds.length > 0 || multiSelectInfo.assignedIds.length > 0)
+      );
       const activeEventNeedsDevices = Boolean(
         !isMultiSelect &&
         activeEvent &&
@@ -2058,6 +2050,12 @@
       );
       const container = document.getElementById("gridContainer");
       container.innerHTML = "";
+      container.className = (!isMultiSelect && canEnterMultiSelect)
+        ? "grid grid-cols-5 gap-2.5 w-full cursor-pointer"
+        : "grid grid-cols-5 gap-2.5 w-full";
+      container.onclick = (!isMultiSelect && canEnterMultiSelect)
+        ? () => enterGridMultiSelect()
+        : null;
 
       let outCount = 0;
       let officeCount = 0;
@@ -2096,7 +2094,7 @@
             dev.is_active &&
             (isBaseline
               ? isDeviceAvailableForEvent(globalStore, dev.id, activeEvent, booking ? booking.id : null)
-              : (state === "office" && isDeviceAvailableForEvent(globalStore, dev.id, activeEvent)))
+              : (!isPastActiveEvent && state === "office" && isDeviceAvailableForEvent(globalStore, dev.id, activeEvent)))
           );
           if (isPicked || (state === "out" && !isBaseline) || state === "overdue") {
             outCount++;
@@ -2131,7 +2129,9 @@
 
         if (state === "inactive") {
           const inactiveCell = document.createElement("div");
-          inactiveCell.className = "relative w-full h-[58px] select-none cursor-default";
+          inactiveCell.className = canEnterMultiSelect
+            ? "relative w-full h-[58px] select-none cursor-pointer"
+            : "relative w-full h-[58px] select-none cursor-default";
           inactiveCell.innerHTML = `
             ${haloHtml}
             <div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#dbdad9] text-[#1b1c1c] shadow-xs">
@@ -2148,33 +2148,57 @@
           officeCount++;
         }
 
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "relative group w-full h-[58px] select-none cursor-pointer focus:outline-none";
-        btn.onclick = state === "overdue"
-          ? () => openOverdueDeviceDetail(dev.id, booking)
-          : () => switchView("detail", { id: dev.id });
+        const hasKnownEventBooking = Boolean(
+          booking &&
+          booking.event_id &&
+          findEventById(globalStore, booking.event_id)
+        );
+        const canSelectBookedEvent = Boolean(
+          !activeEvent &&
+          (state === "out" || state === "overdue") &&
+          hasKnownEventBooking
+        );
+        const isInteractiveCell = canEnterMultiSelect || canSelectBookedEvent;
+        const pressClass = isInteractiveCell ? " group-hover:brightness-105 group-active:scale-95 transition-all" : "";
 
         let cardHtml = "";
         if (state === "out") {
-          cardHtml = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d] text-[#1a1a1a] shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all">${labelHtml}</div>`;
+          cardHtml = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d] text-[#1a1a1a] shadow-xs${pressClass}">${labelHtml}</div>`;
         } else if (state === "overdue") {
           // Opaque #fbf9f9 base keeps bg-[#fbc02d]/40 readable over the dark grey event halo
-          cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
+          cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs${pressClass}"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
         } else {
           const isUnavailableForEvent = Boolean(
             activeEventNeedsDevices &&
             !isDeviceAvailableForEvent(globalStore, dev.id, activeEvent)
           );
           if (isUnavailableForEvent) {
-            cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
+            cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs${pressClass}"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
           } else {
-            cardHtml = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32] text-white shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all">${labelHtml}</div>`;
+            cardHtml = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32] text-white shadow-xs${pressClass}">${labelHtml}</div>`;
           }
         }
 
-        btn.innerHTML = `${haloHtml}${cardHtml}`;
-        container.appendChild(btn);
+        if (isInteractiveCell) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "relative group w-full h-[58px] select-none cursor-pointer focus:outline-none";
+          btn.onclick = (e) => {
+            if (e) e.stopPropagation();
+            if (canEnterMultiSelect) {
+              enterGridMultiSelect();
+            } else {
+              handleCalendarEventChipClick(booking.event_id);
+            }
+          };
+          btn.innerHTML = `${haloHtml}${cardHtml}`;
+          container.appendChild(btn);
+        } else {
+          const cell = document.createElement("div");
+          cell.className = "relative w-full h-[58px] select-none cursor-default";
+          cell.innerHTML = `${haloHtml}${cardHtml}`;
+          container.appendChild(cell);
+        }
       });
 
       document.getElementById("countOut").textContent = `Out: ${outCount}`;
@@ -4745,10 +4769,34 @@
       }
     }
 
+    function isPastEventWithZeroDevices(store, ev, todayKey) {
+      if (!ev || !ev.due_date || ev.due_date >= todayKey) return false;
+      return getBookingsForEvent(store, ev.id).length === 0;
+    }
+
     function handleCalendarEventChipClick(evId) {
       calendarStartupLocked = false;
       timelineStartupLocked = false;
       cancelPendingCalendarEventsRefresh();
+      const clickedEv = findEventById(globalStore, evId);
+      const clickTodayKey = formatDateInputValue(getTodayAnchor());
+      if (clickedEv && isPastEventWithZeroDevices(globalStore, clickedEv, clickTodayKey)) {
+        // Past zero-device events remain in Calendar strips for reference only, hidden & unselectable in carousels.
+        if (calendarSelectedEventId) {
+          calendarSelectedEventId = null;
+          if (currentView === "calendar") {
+            updateCalendarSelectedStrip(null);
+          } else if (currentView === "grid") {
+            renderGridView();
+          }
+          renderCalendarEventFooter("preserve");
+        }
+        if (clickedEv.due_date && clickedEv.due_date !== calendarSelectedDateKey) {
+          const targetDt = parseDateKey(clickedEv.due_date);
+          if (targetDt) selectDay(targetDt, true);
+        }
+        return;
+      }
       if (calendarSelectedEventId === evId) {
         calendarSelectedEventId = null;
         if (currentView === "calendar") {
@@ -4760,7 +4808,7 @@
         return;
       }
       calendarSelectedEventId = evId;
-      const ev = findEventById(globalStore, evId);
+      const ev = clickedEv;
       const needsScrollToEvent = Boolean(
         ev && ev.out_date && (
           !calendarSelectedDateKey ||
@@ -4796,37 +4844,60 @@
       } else if (currentView === "grid") {
         renderGridView();
       }
-      renderCalendarEventFooter("intoView");
+      renderCalendarEventFooter("centerSelected");
     }
 
     let calendarEventsRenderedDateKey = null;
 
-    function ensureCalendarEventChipInView(track, chipEl, smooth = true) {
+    function createCalendarEventSpacerEl(edge) {
+      const spacer = document.createElement("div");
+      spacer.setAttribute("aria-hidden", "true");
+      spacer.dataset.evSpacer = edge;
+      spacer.className = "cal-event-spacer shrink-0 h-1 pointer-events-none";
+      spacer.style.width = "0px";
+      return spacer;
+    }
+
+    function updateCalendarEventsSpacers(track) {
+      if (!track) return;
+      const startSpacer = track.querySelector("[data-ev-spacer='start']");
+      const endSpacer = track.querySelector("[data-ev-spacer='end']");
+      if (!startSpacer || !endSpacer) return;
+      const chips = track.querySelectorAll("button[data-event-id]");
+      if (!chips || chips.length === 0) {
+        startSpacer.style.width = "0px";
+        endSpacer.style.width = "0px";
+        return;
+      }
+      const clientW = track.clientWidth || 0;
+      if (clientW <= 0) return;
+      const cs = getComputedStyle(track);
+      const gapPx = parseFloat(cs.columnGap || cs.gap) || 10;
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      const padR = parseFloat(cs.paddingRight) || 0;
+      const firstW = chips[0].offsetWidth || 0;
+      const lastW = chips[chips.length - 1].offsetWidth || 0;
+      const startW = Math.max(4, Math.round((clientW / 2) - (firstW / 2) - gapPx - padL));
+      const endW = Math.max(4, Math.round((clientW / 2) - (lastW / 2) - gapPx - padR));
+      startSpacer.style.width = `${startW}px`;
+      endSpacer.style.width = `${endW}px`;
+    }
+
+    function centerCalendarEventChipInTrack(track, chipEl, smooth = true) {
       if (!track || !chipEl || typeof track.scrollLeft !== "number") return;
       const clientW = track.clientWidth || 0;
       const scrollW = track.scrollWidth || 0;
       if (clientW <= 0) return;
       const maxScroll = Math.max(0, scrollW - clientW);
-      const currentLeft = Math.min(maxScroll, Math.max(0, track.scrollLeft || 0));
-      const haloPad = 6;
       const chipW = chipEl.offsetWidth || 0;
       const chipL = chipEl.offsetLeft || 0;
-      const needLeft = Math.max(0, chipL - haloPad);
-      const needRight = chipL + chipW + haloPad;
-      const viewRight = currentLeft + clientW;
-      let targetLeft = null;
-      if (chipW + haloPad * 2 >= clientW || needLeft < currentLeft) {
-        targetLeft = needLeft;
-      } else if (needRight > viewRight) {
-        targetLeft = Math.min(maxScroll, needRight - clientW);
-      }
-      if (targetLeft !== null) {
-        calendarEventsPreservedScrollLeft = targetLeft;
-        if (typeof track.scrollTo === "function") {
-          track.scrollTo({ left: targetLeft, behavior: (smooth && !prefersReducedMotion()) ? "smooth" : "auto" });
-        } else {
-          track.scrollLeft = targetLeft;
-        }
+      const rawTargetLeft = (chipL + (chipW / 2)) - (clientW / 2);
+      const targetLeft = Math.max(0, Math.min(maxScroll, Math.round(rawTargetLeft)));
+      calendarEventsPreservedScrollLeft = targetLeft;
+      if (smooth && !prefersReducedMotion() && typeof track.scrollTo === "function") {
+        track.scrollTo({ left: targetLeft, behavior: "smooth" });
+      } else {
+        track.scrollLeft = targetLeft;
       }
     }
 
@@ -4844,11 +4915,11 @@
       const allEvents = (globalStore && Array.isArray(globalStore.events)) ? globalStore.events.slice() : [];
       const isDayFiltered = Boolean(calendarSelectedDateKey);
 
-      let events = allEvents;
+      let events = allEvents.filter(ev => ev && !isPastEventWithZeroDevices(globalStore, ev, todayKey));
       if (isDayFiltered) {
-        const overdueSet = getCalendarOverdueEventSet(globalStore, allEvents, calendarSelectedDateKey, todayKey);
-        events = allEvents
-          .filter(ev => ev && ev.out_date && ev.due_date && ev.out_date <= calendarSelectedDateKey && calendarSelectedDateKey <= ev.due_date)
+        const overdueSet = getCalendarOverdueEventSet(globalStore, events, calendarSelectedDateKey, todayKey);
+        events = events
+          .filter(ev => ev.out_date && ev.due_date && ev.out_date <= calendarSelectedDateKey && calendarSelectedDateKey <= ev.due_date)
           .sort((a, b) => compareCalendarEventsStripOrder(globalStore, a, b, overdueSet));
       } else {
         events.sort((a, b) => {
@@ -4893,6 +4964,7 @@
 
       let centerChipEl = null;
       let selectedChipEl = null;
+      track.appendChild(createCalendarEventSpacerEl("start"));
       events.forEach((ev, idx) => {
         const isSelected = calendarSelectedEventId === ev.id;
         const isPast = Boolean(ev.due_date && ev.due_date < todayKey);
@@ -4901,7 +4973,6 @@
         const actualCount = getBookingsForEvent(globalStore, ev.id).length;
         const plannedCount = getEventPlannedCount(ev);
         const countTag = `(${formatTwoDigits(actualCount)}/${formatTwoDigits(plannedCount)})`;
-        const edgeMarginClass = `${idx === 0 ? " ml-1" : ""}${idx === events.length - 1 ? " mr-1" : ""}`;
 
         const chip = document.createElement("button");
         chip.type = "button";
@@ -4909,7 +4980,7 @@
         chip.dataset.eventId = ev.id;
         chip.dataset.evSelected = isSelected ? "1" : "0";
         chip.onclick = () => handleCalendarEventChipClick(ev.id);
-        chip.className = `relative group shrink-0 min-w-[160px] max-w-[240px] cursor-pointer select-none focus:outline-none${edgeMarginClass}`;
+        chip.className = "relative group shrink-0 min-w-[160px] max-w-[240px] cursor-pointer select-none focus:outline-none";
 
         const outlineHtml = isSelected
           ? `<div aria-hidden="true" class="pointer-events-none absolute -inset-[4px] rounded-2xl border border-[#3f3f3f] bg-[#525252] z-0"></div>`
@@ -4939,32 +5010,25 @@
           selectedChipEl = chip;
         }
       });
+      track.appendChild(createCalendarEventSpacerEl("end"));
+      updateCalendarEventsSpacers(track);
 
       const clientW = track.clientWidth || 0;
+      calendarEventsLastClientWidth = clientW;
       const scrollW = track.scrollWidth || 0;
       const maxScroll = clientW > 0 ? Math.max(0, scrollW - clientW) : rawPrevScroll;
       const clampedPrevLeft = clientW > 0 ? Math.min(maxScroll, rawPrevScroll) : rawPrevScroll;
 
       if (scrollMode === "start" && typeof track.scrollLeft === "number") {
         calendarEventsPreservedScrollLeft = 0;
-        if (typeof track.scrollTo === "function") {
-          track.scrollTo({ left: 0, behavior: "auto" });
-        } else {
-          track.scrollLeft = 0;
-        }
+        track.scrollLeft = 0;
       } else if (scrollMode === "center" && centerChipEl && typeof track.scrollLeft === "number") {
-        const offsetW = centerChipEl.offsetWidth || 0;
-        const offsetL = centerChipEl.offsetLeft || 0;
-        const targetLeft = Math.max(0, offsetL - Math.max(0, (clientW - offsetW) / 2));
-        calendarEventsPreservedScrollLeft = targetLeft;
-        if (typeof track.scrollTo === "function") {
-          track.scrollTo({ left: targetLeft, behavior: "auto" });
-        } else {
-          track.scrollLeft = targetLeft;
-        }
-      } else if (scrollMode === "intoView" && selectedChipEl && typeof track.scrollLeft === "number") {
+        centerCalendarEventChipInTrack(track, centerChipEl, false);
+      } else if ((scrollMode === "centerSelected" || scrollMode === "intoView") && selectedChipEl && typeof track.scrollLeft === "number") {
         track.scrollLeft = clampedPrevLeft;
-        ensureCalendarEventChipInView(track, selectedChipEl, true);
+        centerCalendarEventChipInTrack(track, selectedChipEl, true);
+      } else if (scrollMode === "centerSelectedInstant" && selectedChipEl && typeof track.scrollLeft === "number") {
+        centerCalendarEventChipInTrack(track, selectedChipEl, false);
       } else if (typeof track.scrollLeft === "number") {
         track.scrollLeft = clampedPrevLeft;
       }
@@ -4981,6 +5045,7 @@
     let calendarEventsPreservedScrollLeft = 0;
     let suppressCalendarEventsScrollRecord = false;
     let calendarEventsSuppressSeq = 0;
+    let calendarEventsLastClientWidth = 0;
 
     function updateCalendarEventsScrollHints() {
       const track = document.getElementById("calendarEventsTrack");
@@ -4989,12 +5054,19 @@
       if (!track || !leftHint || !rightHint) return;
 
       const clientW = track.clientWidth || 0;
-      const scrollW = track.scrollWidth || 0;
       const scrollL = track.scrollLeft || 0;
+      const chips = track.querySelectorAll("button[data-event-id]");
       const threshold = 3;
+      const haloPad = 4;
 
-      const canScrollLeft = clientW > 0 && scrollW > clientW + threshold && scrollL > threshold;
-      const canScrollRight = clientW > 0 && scrollW > clientW + threshold && (scrollL + clientW) < (scrollW - threshold);
+      let canScrollLeft = false;
+      let canScrollRight = false;
+      if (clientW > 0 && chips && chips.length > 0) {
+        const firstChip = chips[0];
+        const lastChip = chips[chips.length - 1];
+        canScrollLeft = (firstChip.offsetLeft - haloPad) < (scrollL - threshold);
+        canScrollRight = (lastChip.offsetLeft + lastChip.offsetWidth + haloPad) > (scrollL + clientW + threshold);
+      }
 
       leftHint.classList.toggle("opacity-100", canScrollLeft);
       leftHint.classList.toggle("opacity-0", !canScrollLeft);
@@ -5008,6 +5080,23 @@
         calendarEventsHintRaf = null;
         updateCalendarEventsScrollHints();
       });
+    }
+
+    function syncCalendarEventsLayoutOnResize() {
+      const track = document.getElementById("calendarEventsTrack");
+      if (!track) return;
+      const prevW = calendarEventsLastClientWidth;
+      const curW = track.clientWidth || 0;
+      calendarEventsLastClientWidth = curW;
+      if (curW <= 0) return;
+      updateCalendarEventsSpacers(track);
+      const selChip = calendarSelectedEventId
+        ? document.getElementById(`cal_ev_chip_${calendarSelectedEventId}`)
+        : null;
+      if (selChip && (prevW === 0 || gridMultiSelectState.active)) {
+        centerCalendarEventChipInTrack(track, selChip, false);
+      }
+      updateCalendarEventsScrollHints();
     }
 
     function recordCalendarEventsUserScroll(track) {
@@ -5032,9 +5121,15 @@
           updateCalendarEventsScrollHints();
         }, { passive: true });
       }
-      window.addEventListener("resize", scheduleCalendarEventsScrollHints, { passive: true });
+      window.addEventListener("resize", () => {
+        syncCalendarEventsLayoutOnResize();
+        scheduleCalendarEventsScrollHints();
+      }, { passive: true });
       if (typeof ResizeObserver === "function") {
-        const ro = new ResizeObserver(scheduleCalendarEventsScrollHints);
+        const ro = new ResizeObserver(() => {
+          syncCalendarEventsLayoutOnResize();
+          scheduleCalendarEventsScrollHints();
+        });
         ro.observe(track);
       }
     }
