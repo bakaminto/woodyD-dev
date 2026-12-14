@@ -1066,7 +1066,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D02.3";
+    const APP_VERSION = "D02.4";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1253,11 +1253,62 @@
       return (store.bookings || []).filter(b => b && b.event_id === eventId);
     }
 
+    function dateKeyToDayNumber(dateKey) {
+      if (!dateKey || typeof dateKey !== "string") return null;
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+      if (!m) return null;
+      return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+    }
+
+    function getDateRangeHalfDayInterval(outDateKey, dueDateKey) {
+      const dOut = dateKeyToDayNumber(outDateKey);
+      const dDue = dateKeyToDayNumber(dueDateKey);
+      if (dOut === null || dDue === null || dDue < dOut) return null;
+      const isSingleDay = outDateKey === dueDateKey;
+      return {
+        startSlot: isSingleDay ? (dOut * 2) : (dOut * 2 + 1),
+        endSlot: isSingleDay ? (dOut * 2 + 1) : (dDue * 2)
+      };
+    }
+
+    function doHalfDayIntervalsOverlap(a, b) {
+      return Boolean(a && b && a.startSlot <= b.endSlot && b.startSlot <= a.endSlot);
+    }
+
+    function getBookingSlotOccupancyOnDate(booking, dateKey) {
+      if (!booking || !booking.out_date || !booking.due_date || !dateKey) {
+        return { am: false, pm: false };
+      }
+      if (booking.out_date > dateKey || dateKey > booking.due_date) {
+        return { am: false, pm: false };
+      }
+      if (booking.out_date === booking.due_date) {
+        return { am: true, pm: true };
+      }
+      if (dateKey === booking.out_date) {
+        return { am: false, pm: true };
+      }
+      if (dateKey === booking.due_date) {
+        return { am: true, pm: false };
+      }
+      return { am: true, pm: true };
+    }
+
+    function getBookingsForDeviceOnDate(store, deviceId, dateKey) {
+      if (!store || !deviceId || !dateKey) return [];
+      return (store.bookings || [])
+        .filter(b => b && b.device_id === deviceId && b.out_date && b.due_date && b.out_date <= dateKey && dateKey <= b.due_date)
+        .sort((a, b) => {
+          const occA = getBookingSlotOccupancyOnDate(a, dateKey);
+          const occB = getBookingSlotOccupancyOnDate(b, dateKey);
+          if (occA.am !== occB.am) return occA.am ? -1 : 1;
+          return (a.out_date || "").localeCompare(b.out_date || "");
+        });
+    }
+
     function getBookingForDeviceOnDate(store, deviceId, dateKey) {
-      if (!store || !deviceId || !dateKey) return null;
-      return (store.bookings || []).find(
-        b => b && b.device_id === deviceId && b.out_date && b.due_date && b.out_date <= dateKey && dateKey <= b.due_date
-      ) || null;
+      const matches = getBookingsForDeviceOnDate(store, deviceId, dateKey);
+      return matches.length > 0 ? matches[0] : null;
     }
 
     function getOverdueBookingForDeviceOnDate(store, deviceId, dateKey, todayKey) {
@@ -1291,14 +1342,16 @@
     }
 
     function getDeviceViewStateOnDate(store, dev, dateKey, todayKey = null) {
-      if (!dev) return { state: "inactive", booking: null };
-      const booking = getBookingForDeviceOnDate(store, dev.id, dateKey);
-      if (booking) return { state: "out", booking };
+      if (!dev) return { state: "inactive", booking: null, bookings: [], isDualEvent: false };
+      const bookings = getBookingsForDeviceOnDate(store, dev.id, dateKey);
+      if (bookings.length > 0) {
+        return { state: "out", booking: bookings[0], bookings, isDualEvent: bookings.length > 1 };
+      }
       const effectiveTodayKey = todayKey || formatDateInputValue(getTodayAnchor());
       const overdueBooking = getOverdueBookingForDeviceOnDate(store, dev.id, dateKey, effectiveTodayKey);
-      if (overdueBooking) return { state: "overdue", booking: overdueBooking };
-      if (!dev.is_active) return { state: "inactive", booking: null };
-      return { state: "office", booking: null };
+      if (overdueBooking) return { state: "overdue", booking: overdueBooking, bookings: [], isDualEvent: false };
+      if (!dev.is_active) return { state: "inactive", booking: null, bookings: [], isDualEvent: false };
+      return { state: "office", booking: null, bookings: [], isDualEvent: false };
     }
 
     function openOverdueDeviceDetail(devId, booking) {
@@ -1309,55 +1362,91 @@
           updateTimelineFooter();
         }
       }
-      switchView("detail", { id: devId });
+      switchView("detail", { id: devId, bookingId: booking ? (booking.booking_id || booking.id || null) : null });
     }
 
-    function findOccupyingBooking(sortedBookings, dateKey) {
-      if (!dateKey) return null;
-      return sortedBookings.find(b => b.out_date <= dateKey && dateKey <= b.due_date) || null;
+    function buildBookingHalfDayEntries(bookings) {
+      return (bookings || [])
+        .map(bk => ({
+          bk,
+          interval: bk && bk.out_date && bk.due_date ? getDateRangeHalfDayInterval(bk.out_date, bk.due_date) : null
+        }))
+        .filter(entry => entry.interval !== null)
+        .sort((a, b) => a.interval.startSlot - b.interval.startSlot || a.interval.endSlot - b.interval.endSlot);
     }
 
-    function findEarliestAvailableAfter(sortedBookings, dateKey) {
+    function findEarliestAvailableOutDate(entries, dateKey, isSingleDay = false) {
       let candidate = dateKey;
       let guard = 0;
-      while (candidate && guard < sortedBookings.length + 5) {
-        const hit = findOccupyingBooking(sortedBookings, candidate);
+      const limit = (entries ? entries.length : 0) * 2 + 12;
+      while (candidate && guard < limit) {
+        const d = dateKeyToDayNumber(candidate);
+        if (d === null) break;
+        const startSlotInterval = { startSlot: isSingleDay ? (d * 2) : (d * 2 + 1), endSlot: d * 2 + 1 };
+        const hit = entries.find(e => doHalfDayIntervalsOverlap(e.interval, startSlotInterval));
         if (!hit) return candidate;
-        candidate = addDaysToDateKey(hit.due_date, 1);
+        const hitEndsMultiDay = hit.bk.out_date < hit.bk.due_date;
+        if (!isSingleDay && hitEndsMultiDay && candidate < hit.bk.due_date) {
+          candidate = hit.bk.due_date;
+        } else {
+          candidate = addDaysToDateKey(hit.bk.due_date, 1);
+        }
         guard++;
       }
       return candidate;
     }
 
+    function getLatestDueBeforeBooking(conflictBk, isSingleCandidate = false) {
+      if (!conflictBk || !conflictBk.out_date) return "";
+      const hitIsMultiDay = Boolean(conflictBk.due_date && conflictBk.out_date < conflictBk.due_date);
+      return (!isSingleCandidate && hitIsMultiDay)
+        ? conflictBk.out_date
+        : addDaysToDateKey(conflictBk.out_date, -1);
+    }
+
     function evaluateBookingDateConflicts(otherBookings, outVal, dueVal, store = null) {
-      const sorted = (otherBookings || []).slice().sort((a, b) => a.out_date.localeCompare(b.out_date));
-      const outOccupying = outVal ? findOccupyingBooking(sorted, outVal) : null;
+      const entries = buildBookingHalfDayEntries(otherBookings);
+      const isSingleCandidate = Boolean(outVal && dueVal && outVal === dueVal);
+      const dOut = outVal ? dateKeyToDayNumber(outVal) : null;
+      const outProbe = dOut !== null
+        ? { startSlot: isSingleCandidate ? (dOut * 2) : (dOut * 2 + 1), endSlot: dOut * 2 + 1 }
+        : null;
+      const outOccupying = outProbe
+        ? (entries.find(e => doHalfDayIntervalsOverlap(e.interval, outProbe)) || null)
+        : null;
 
       let outMessage = "";
       let dueMessage = "";
       let maxDueAllowed = "";
 
       if (outOccupying) {
-        outMessage = `conflicts: ${formatBookingConflictTag(store, outOccupying)} • earliest available: ${findEarliestAvailableAfter(sorted, outVal)}`;
-      } else if (outVal) {
-        const nextAfterOut = sorted.find(b => b.out_date > outVal);
+        outMessage = `conflicts: ${formatBookingConflictTag(store, outOccupying.bk)} • earliest available: ${findEarliestAvailableOutDate(entries, outVal, isSingleCandidate)}`;
+      } else if (dOut !== null) {
+        const startSlot = dOut * 2 + 1;
+        const nextAfterOut = entries.find(e => e.interval.startSlot > startSlot);
         if (nextAfterOut) {
-          maxDueAllowed = addDaysToDateKey(nextAfterOut.out_date, -1);
+          maxDueAllowed = getLatestDueBeforeBooking(nextAfterOut.bk, false);
         }
       }
 
       if (outVal && dueVal && dueVal < outVal) {
-        const minValidDue = outOccupying ? findEarliestAvailableAfter(sorted, outVal) : outVal;
+        const minValidDue = outOccupying ? findEarliestAvailableOutDate(entries, outVal, isSingleCandidate) : outVal;
         dueMessage = `earliest available: ${minValidDue}`;
       } else if (outVal && dueVal && !outOccupying) {
-        const overlaps = sorted.filter(b => outVal <= b.due_date && b.out_date <= dueVal);
+        const candInterval = getDateRangeHalfDayInterval(outVal, dueVal);
+        const overlaps = candInterval ? entries.filter(e => doHalfDayIntervalsOverlap(e.interval, candInterval)) : [];
         if (overlaps.length > 0) {
-          dueMessage = `conflicts: ${formatBookingConflictTag(store, overlaps[0])} • latest available: ${addDaysToDateKey(overlaps[0].out_date, -1)}`;
+          const firstHit = overlaps[0];
+          dueMessage = `conflicts: ${formatBookingConflictTag(store, firstHit.bk)} • latest available: ${getLatestDueBeforeBooking(firstHit.bk, isSingleCandidate)}`;
         }
       } else if (outVal && dueVal && outOccupying) {
-        const dueOccupying = findOccupyingBooking(sorted, dueVal);
-        if (dueOccupying && dueOccupying.id !== outOccupying.id) {
-          dueMessage = `conflicts: ${formatBookingConflictTag(store, dueOccupying)} • latest available: ${addDaysToDateKey(dueOccupying.out_date, -1)}`;
+        const dDue = dateKeyToDayNumber(dueVal);
+        const dueProbe = dDue !== null ? { startSlot: dDue * 2, endSlot: dDue * 2 } : null;
+        const dueOccupying = dueProbe
+          ? (entries.find(e => doHalfDayIntervalsOverlap(e.interval, dueProbe)) || null)
+          : null;
+        if (dueOccupying && dueOccupying.bk.id !== outOccupying.bk.id) {
+          dueMessage = `conflicts: ${formatBookingConflictTag(store, dueOccupying.bk)} • latest available: ${getLatestDueBeforeBooking(dueOccupying.bk, isSingleCandidate)}`;
         }
       }
 
@@ -1540,8 +1629,12 @@
           evName = linkedEv.name;
         }
 
+        const candidateInterval = getDateRangeHalfDayInterval(outDate, dueDate);
         const overlapsExisting = normalizedBookings.some(
-          existing => existing.device_id === b.device_id && outDate <= existing.due_date && existing.out_date <= dueDate
+          existing => existing.device_id === b.device_id && doHalfDayIntervalsOverlap(
+            candidateInterval,
+            getDateRangeHalfDayInterval(existing.out_date, existing.due_date)
+          )
         );
         if (overlapsExisting) return;
 
@@ -1813,7 +1906,7 @@
 
         originView = prevView === "list" ? "list" : "grid";
         activeDetailDeviceId = params.id;
-        initDetailView(params.id);
+        initDetailView(params.id, params.bookingId || null);
       } else if (viewName === "setup") {
         updateGridMultiSelectUiState();
         const mainEl = document.querySelector("main");
@@ -1870,6 +1963,12 @@
       return true;
     }
 
+    function isDeviceEligibleToPickForEvent(store, dev, state, dateKey, activeEv, isPastEvent) {
+      if (!dev || !dev.is_active || isPastEvent || !activeEv) return false;
+      if (state !== "office" && state !== "out") return false;
+      return isDeviceAvailableForEvent(store, dev.id, activeEv);
+    }
+
     function getGridMultiSelectCandidates(eventId) {
       if (!eventId) return null;
       const activeEv = findEventById(globalStore, eventId);
@@ -1888,10 +1987,11 @@
         if (!slot.device_id) return;
         const dev = devMap.get(slot.device_id);
         if (!dev) return;
-        const { state, booking } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
-        if (booking && booking.event_id === activeEv.id) {
+        const { state, bookings } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
+        const baselineBooking = (bookings || []).find(b => b.event_id === activeEv.id) || null;
+        if (baselineBooking) {
           assignedIds.push(dev.id);
-        } else if (!isPastEvent && state === "office" && isDeviceAvailableForEvent(globalStore, dev.id, activeEv)) {
+        } else if (isDeviceEligibleToPickForEvent(globalStore, dev, state, dateKey, activeEv, isPastEvent)) {
           availableGreenIds.push(dev.id);
         }
       });
@@ -2065,6 +2165,45 @@
       return cell;
     }
 
+    function buildGridYellowCardHtml(labelHtml, pressClass = "", isDualSplit = false) {
+      if (isDualSplit) {
+        return `
+          <div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d] text-[#1a1a1a] overflow-hidden shadow-xs${pressClass}">
+            <div aria-hidden="true" class="pointer-events-none absolute top-1 bottom-1 left-1/2 -translate-x-1/2 border-l-2 border-dotted border-[#1a1a1a]/35 z-0"></div>
+            <div class="relative z-10 flex flex-col items-center justify-center w-full">${labelHtml}</div>
+          </div>
+        `;
+      }
+      return `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d] text-[#1a1a1a] shadow-xs${pressClass}">${labelHtml}</div>`;
+    }
+
+    function buildGridGreenCardHtml(labelHtml, pressClass = "") {
+      return `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32] text-white shadow-xs${pressClass}">${labelHtml}</div>`;
+    }
+
+    function buildGridSplitAmPmCardHtml(leftColor, rightColor, labelHtml, pressClass = "") {
+      if (leftColor === "yellow" && rightColor === "yellow") {
+        return buildGridYellowCardHtml(labelHtml, pressClass, true);
+      }
+      if (leftColor === "green" && rightColor === "green") {
+        return buildGridGreenCardHtml(labelHtml, pressClass);
+      }
+      const leftBg = leftColor === "yellow" ? "bg-[#fbc02d]" : "bg-[#2e7d32]";
+      const rightBg = rightColor === "yellow" ? "bg-[#fbc02d]" : "bg-[#2e7d32]";
+      const leftText = leftColor === "yellow" ? "text-[#1a1a1a]" : "text-white";
+      const rightText = rightColor === "yellow" ? "text-[#1a1a1a]" : "text-white";
+      return `
+        <div class="relative z-10 w-full h-full rounded-2xl overflow-hidden shadow-xs${pressClass}">
+          <div aria-hidden="true" class="absolute inset-0 flex pointer-events-none">
+            <div class="w-1/2 h-full ${leftBg}"></div>
+            <div class="w-1/2 h-full ${rightBg}"></div>
+          </div>
+          <div style="clip-path: inset(0 50% 0 0);" class="absolute inset-0 flex flex-col items-center justify-center ${leftText} pointer-events-none">${labelHtml}</div>
+          <div style="clip-path: inset(0 0 0 50%);" class="absolute inset-0 flex flex-col items-center justify-center ${rightText} pointer-events-none">${labelHtml}</div>
+        </div>
+      `;
+    }
+
     // Grid View
     function renderGridView() {
       const GRID_COLS = 5;
@@ -2107,15 +2246,16 @@
 
       const slotInfos = (globalStore.slots || []).map(slot => {
         const dev = slot.device_id ? devMap.get(slot.device_id) : null;
-        if (!dev) return { slot, dev: null, state: "empty", booking: null, isEventDevice: false };
-        const { state, booking } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
-        const isBaseline = Boolean(activeEvent && booking && booking.event_id === activeEvent.id);
+        if (!dev) return { slot, dev: null, state: "empty", booking: null, bookings: [], isDualEvent: false, baselineBooking: null, isBaseline: false, isEventDevice: false };
+        const { state, booking, bookings, isDualEvent } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
+        const baselineBooking = activeEvent ? ((bookings || []).find(b => b.event_id === activeEvent.id) || null) : null;
+        const isBaseline = Boolean(baselineBooking);
         const isEventDevice = isMultiSelect ? msSelected.has(dev.id) : isBaseline;
-        return { slot, dev, state, booking, isBaseline, isEventDevice };
+        return { slot, dev, state, booking, bookings, isDualEvent, baselineBooking, isBaseline, isEventDevice };
       });
 
       slotInfos.forEach((info, idx) => {
-        const { slot, dev, state, booking, isBaseline, isEventDevice } = info;
+        const { slot, dev, state, booking, bookings, isDualEvent, baselineBooking, isBaseline, isEventDevice } = info;
         if (!dev) {
           container.appendChild(
             createGridDashedCell(`<span class="font-bold text-sm leading-none">--</span><span class="text-xs font-semibold leading-tight mt-1">${slot.slot_tag}</span>`, "muted")
@@ -2131,34 +2271,39 @@
 
         if (isMultiSelect) {
           const isPicked = msSelected.has(dev.id);
+          const otherBookingsToday = (bookings || []).filter(b => b.event_id !== activeEvent.id);
+          const hasOtherBookingToday = otherBookingsToday.length > 0;
           const isEligibleActive = Boolean(
             dev.is_active &&
             (isBaseline
-              ? isDeviceAvailableForEvent(globalStore, dev.id, activeEvent, booking ? booking.id : null)
-              : (!isPastActiveEvent && state === "office" && isDeviceAvailableForEvent(globalStore, dev.id, activeEvent)))
+              ? isDeviceAvailableForEvent(globalStore, dev.id, activeEvent, baselineBooking.id)
+              : isDeviceEligibleToPickForEvent(globalStore, dev, state, dateKey, activeEvent, isPastActiveEvent))
           );
-          if (isPicked || (state === "out" && !isBaseline) || state === "overdue") {
+          if (isPicked || hasOtherBookingToday || state === "overdue") {
             outCount++;
           } else if (dev.is_active) {
             officeCount++;
           }
 
-          if (isPicked) {
+          if (isPicked || (isEligibleActive && !msCapReached)) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "relative group w-full h-[58px] select-none cursor-pointer focus:outline-none";
             btn.onclick = () => toggleGridMultiSelectDevice(dev.id);
-            const cardHtml = isBaseline
-              ? `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d] text-[#1a1a1a] shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all">${labelHtml}</div>`
-              : `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32] text-white shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all">${labelHtml}</div>`;
-            btn.innerHTML = `${haloHtml}${cardHtml}`;
-            container.appendChild(btn);
-          } else if (isEligibleActive && !msCapReached) {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "relative group w-full h-[58px] select-none cursor-pointer focus:outline-none";
-            btn.onclick = () => toggleGridMultiSelectDevice(dev.id);
-            btn.innerHTML = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32] text-white shadow-xs group-hover:brightness-105 group-active:scale-95 transition-all">${labelHtml}</div>`;
+            const otherAm = otherBookingsToday.some(b => getBookingSlotOccupancyOnDate(b, dateKey).am);
+            const otherPm = otherBookingsToday.some(b => getBookingSlotOccupancyOnDate(b, dateKey).pm);
+            const msPressClass = " group-hover:brightness-105 group-active:scale-95 transition-all";
+            let cardHtml = "";
+            if (otherAm || otherPm) {
+              const leftColor = otherAm ? "yellow" : ((isPicked && isBaseline) ? "yellow" : "green");
+              const rightColor = otherPm ? "yellow" : ((isPicked && isBaseline) ? "yellow" : "green");
+              cardHtml = buildGridSplitAmPmCardHtml(leftColor, rightColor, labelHtml, msPressClass);
+            } else if (isPicked && isBaseline) {
+              cardHtml = buildGridYellowCardHtml(labelHtml, msPressClass, false);
+            } else {
+              cardHtml = buildGridGreenCardHtml(labelHtml, msPressClass);
+            }
+            btn.innerHTML = isPicked ? `${haloHtml}${cardHtml}` : cardHtml;
             container.appendChild(btn);
           } else if (isEligibleActive && msCapReached) {
             container.appendChild(createGridDashedCell(labelHtml, "capGreen"));
@@ -2196,6 +2341,7 @@
         );
         const canSelectBookedEvent = Boolean(
           !activeEvent &&
+          !isDualEvent &&
           (state === "out" || state === "overdue") &&
           hasKnownEventBooking
         );
@@ -2204,7 +2350,7 @@
 
         let cardHtml = "";
         if (state === "out") {
-          cardHtml = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d] text-[#1a1a1a] shadow-xs${pressClass}">${labelHtml}</div>`;
+          cardHtml = buildGridYellowCardHtml(labelHtml, pressClass, isDualEvent);
         } else if (state === "overdue") {
           // Opaque #fbf9f9 base keeps bg-[#fbc02d]/40 readable over the dark grey event halo
           cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs${pressClass}"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#fbc02d]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
@@ -2216,7 +2362,7 @@
           if (isUnavailableForEvent) {
             cardHtml = `<div class="relative z-10 w-full h-full rounded-2xl bg-[#fbf9f9] shadow-xs${pressClass}"><div class="flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32]/40 text-[#1a1a1a]">${labelHtml}</div></div>`;
           } else {
-            cardHtml = `<div class="relative z-10 flex flex-col items-center justify-center w-full h-full rounded-2xl bg-[#2e7d32] text-white shadow-xs${pressClass}">${labelHtml}</div>`;
+            cardHtml = buildGridGreenCardHtml(labelHtml, pressClass);
           }
         }
 
@@ -2278,16 +2424,18 @@
       const outList = [];
       const officeList = [];
 
+      let outDeviceCount = 0;
       (globalStore.slots || []).forEach(slot => {
         if (!slot.device_id) return;
         const dev = devMap.get(slot.device_id);
         if (!dev) return;
 
-        const { state, booking } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
+        const { state, booking, bookings, isDualEvent } = getDeviceViewStateOnDate(globalStore, dev, dateKey, todayKey);
         if (state === "inactive") return;
 
-        if (state === "out" || state === "overdue") {
-          const item = {
+        if (state === "overdue") {
+          outDeviceCount++;
+          dueList.push({
             ...dev,
             slot_number: slot.slot_number,
             slot_tag: slot.slot_tag,
@@ -2298,13 +2446,31 @@
             event: getBookingEventName(globalStore, booking),
             out_date: booking.out_date,
             due_date: booking.due_date,
-            isDue: state === "overdue"
-          };
-          if (state === "overdue") {
-            dueList.push(item);
-          } else {
-            outList.push(item);
-          }
+            turnaroundHalf: "",
+            isDue: true
+          });
+        } else if (state === "out") {
+          outDeviceCount++;
+          (bookings || []).forEach(bk => {
+            const occ = isDualEvent ? getBookingSlotOccupancyOnDate(bk, dateKey) : { am: false, pm: false };
+            const turnaroundHalf = isDualEvent
+              ? (occ.am && !occ.pm ? "AM Return" : (!occ.am && occ.pm ? "PM Out" : ""))
+              : "";
+            outList.push({
+              ...dev,
+              slot_number: slot.slot_number,
+              slot_tag: slot.slot_tag,
+              booking_id: bk.id,
+              event_id: bk.event_id || null,
+              customer_id: bk.customer_id,
+              customer: getBookingCustomerName(globalStore, bk),
+              event: getBookingEventName(globalStore, bk),
+              out_date: bk.out_date,
+              due_date: bk.due_date,
+              turnaroundHalf,
+              isDue: false
+            });
+          });
         } else {
           officeList.push({
             ...dev,
@@ -2340,7 +2506,7 @@
       outList.sort(compareOutItems);
 
       document.getElementById("badgeListCountOffice").textContent = officeList.length;
-      document.getElementById("countOut").textContent = `Out: ${outList.length + dueList.length}`;
+      document.getElementById("countOut").textContent = `Out: ${outDeviceCount}`;
       document.getElementById("countOffice").textContent = `Office: ${officeList.length}`;
 
       const buildEventGroups = (items, isDueGroup) => {
@@ -2373,6 +2539,7 @@
       outGroupsContainer.classList.toggle("hidden", outGroups.length === 0);
 
       const accordionSections = [{ contentId: "listOfficeContent", iconId: "listOfficeIcon" }];
+      const seenListRowDevIds = new Set();
       let resolvedTargetSection = null;
 
       outGroups.forEach((group, idx) => {
@@ -2416,7 +2583,11 @@
             resolvedTargetSection = { contentId, iconId };
           }
           const row = document.createElement("div");
-          row.id = `list_row_${dev.id}`;
+          const isFirstRowForDev = !seenListRowDevIds.has(dev.id);
+          seenListRowDevIds.add(dev.id);
+          row.id = (isFirstRowForDev || !dev.booking_id) ? `list_row_${dev.id}` : `list_row_${dev.id}_${dev.booking_id}`;
+          row.dataset.devId = dev.id;
+          if (dev.booking_id) row.dataset.bookingId = dev.booking_id;
           row.className = "w-full bg-white rounded-xl p-3 shadow-sm hover:shadow-md transition-all flex items-center justify-between gap-3 cursor-pointer select-none active:scale-[0.99]";
           row.onclick = () => {
             listTargetOpenSection = contentId;
@@ -2424,11 +2595,11 @@
             if (group.isDue) {
               openOverdueDeviceDetail(dev.id, dev);
             } else {
-              switchView("detail", { id: dev.id });
+              switchView("detail", { id: dev.id, bookingId: dev.booking_id || null });
             }
           };
           const rowBadgeBgClass = group.isDue ? "bg-[#fbc02d]/40 text-[#1a1a1a]" : "bg-[#fbc02d] text-[#1a1a1a]";
-          const dateSpanText = [dev.out_date, dev.due_date].filter(Boolean).join(" &bull; ");
+          const dateSpanText = [dev.out_date, dev.due_date, dev.turnaroundHalf].filter(Boolean).join(" &bull; ");
           row.innerHTML = `
             <div class="flex items-center gap-3 min-w-0 flex-1">
               <div class="w-16 h-12 rounded-xl ${rowBadgeBgClass} flex flex-col items-center justify-center shrink-0 shadow-sm select-none">
@@ -2721,13 +2892,16 @@
       return ev;
     }
 
-    function initDetailView(devId) {
+    function initDetailView(devId, preferredBookingId = null) {
       const dev = (globalStore.devices || []).find(d => d.id === devId);
       const slotEntry = (globalStore.slots || []).find(s => s.device_id === devId);
       if (!dev) return;
 
       const selectedDateKey = formatDateInputValue(selectedDate);
-      const activeBooking = getBookingForDeviceOnDate(globalStore, devId, selectedDateKey);
+      const activeBooking = (preferredBookingId
+        ? (globalStore.bookings || []).find(b => b && b.id === preferredBookingId && b.device_id === devId)
+        : null
+      ) || getBookingForDeviceOnDate(globalStore, devId, selectedDateKey);
       activeDetailBookingId = activeBooking ? activeBooking.id : null;
 
       if (activeBooking) {
