@@ -126,6 +126,11 @@
     }
 
     #appBottomFooter.ms-footer-locked {
+      touch-action: manipulation;
+    }
+
+    #appBottomFooter.ms-footer-locked #calendarFooter,
+    #appBottomFooter.ms-footer-locked #timelineDaysContainer {
       pointer-events: none;
     }
 
@@ -839,6 +844,13 @@
             <span id="tlCenterViewfinderWeekday" class="tl-vf-weekday"></span>
             <div id="tlCenterRedBezel" class="tl-vf-red-window"></div>
           </div>
+          <div id="multiSelectReturnAllSlot"
+            class="hidden pointer-events-none absolute inset-y-0 left-[calc(50%+36px)] right-0 z-30 flex items-center justify-center pl-2">
+            <button type="button" id="btnMultiSelectReturnAll" onclick="clearGridMultiSelectDevices()" disabled
+              class="pointer-events-auto px-3.5 py-2 bg-[#efeded] text-[#5d403b]/40 font-semibold text-sm rounded-xl cursor-not-allowed transition-all shrink-0 whitespace-nowrap">
+              Return All
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1054,7 +1066,7 @@
         the offline cache.
       ======================================================================
     */
-    const APP_VERSION = "D02.1";
+    const APP_VERSION = "D02.2";
     <!-- antigravity sync test -->
 
     const CUSTOMER_PLACEHOLDER_NAME = "<change customer name>";
@@ -1720,10 +1732,18 @@
         const mainEl = document.querySelector("main");
         if (viewName === "grid") {
           const selKey = formatDateInputValue(selectedDate);
+          const todayKey = formatDateInputValue(getTodayAnchor());
           calendarSelectedDateKey = selKey;
           if (calendarSelectedEventId) {
             const activeEv = findEventById(globalStore, calendarSelectedEventId);
-            if (!activeEv || !activeEv.out_date || !activeEv.due_date || activeEv.out_date > selKey || selKey > activeEv.due_date) {
+            if (
+              !activeEv ||
+              !activeEv.out_date ||
+              !activeEv.due_date ||
+              activeEv.out_date > selKey ||
+              selKey > activeEv.due_date ||
+              isPastEventWithZeroDevices(globalStore, activeEv, todayKey)
+            ) {
               calendarSelectedEventId = null;
             }
           }
@@ -1883,7 +1903,11 @@
       const navMultiSelectRow = document.getElementById("navMultiSelectRow");
       const counterTextEl = document.getElementById("multiSelectCounterText");
       const btnSave = document.getElementById("btnMultiSelectSave");
+      const returnAllSlot = document.getElementById("multiSelectReturnAllSlot");
+      const btnReturnAll = document.getElementById("btnMultiSelectReturnAll");
       const appBottomFooter = document.getElementById("appBottomFooter");
+      const calendarFooter = document.getElementById("calendarFooter");
+      const timelineDaysContainer = document.getElementById("timelineDaysContainer");
 
       const isMs = Boolean(
         currentView === "grid" &&
@@ -1894,18 +1918,22 @@
 
       if (navMainBarRow) navMainBarRow.classList.toggle("hidden", isMs);
       if (navMultiSelectRow) navMultiSelectRow.classList.toggle("hidden", !isMs);
+      if (returnAllSlot) returnAllSlot.classList.toggle("hidden", !isMs);
       if (appBottomFooter) {
-        appBottomFooter.classList.toggle("pointer-events-none", isMs);
         appBottomFooter.classList.toggle("ms-footer-locked", isMs);
-        if (typeof appBottomFooter.toggleAttribute === "function") {
-          appBottomFooter.toggleAttribute("inert", isMs);
-        }
       }
+      [calendarFooter, timelineDaysContainer].forEach(el => {
+        if (!el) return;
+        el.classList.toggle("pointer-events-none", isMs);
+        if (typeof el.toggleAttribute === "function") {
+          el.toggleAttribute("inert", isMs);
+        }
+      });
 
       if (isMs) {
+        const picked = gridMultiSelectState.selectedDeviceIds.size;
+        const total = gridMultiSelectState.plannedCount;
         if (counterTextEl) {
-          const picked = gridMultiSelectState.selectedDeviceIds.size;
-          const total = gridMultiSelectState.plannedCount;
           counterTextEl.textContent = `(${formatTwoDigits(picked)}/${formatTwoDigits(total)})`;
         }
         if (btnSave) {
@@ -1914,6 +1942,13 @@
           btnSave.className = hasChanges
             ? "px-5 py-2 bg-[#b80000] hover:bg-[#8b0000] text-white font-bold text-sm rounded-xl cursor-pointer shadow-sm transition-all shrink-0"
             : "px-5 py-2 bg-[#efeded] text-[#5d403b]/40 font-bold text-sm rounded-xl cursor-not-allowed transition-all shrink-0";
+        }
+        if (btnReturnAll) {
+          const canReturnAny = picked > 0;
+          btnReturnAll.disabled = !canReturnAny;
+          btnReturnAll.className = canReturnAny
+            ? "pointer-events-auto px-3.5 py-2 bg-[#efeded] hover:bg-[#e3e2e2] text-[#1b1c1c] font-semibold text-sm rounded-xl cursor-pointer active:scale-95 transition-all shrink-0 whitespace-nowrap"
+            : "pointer-events-auto px-3.5 py-2 bg-[#efeded] text-[#5d403b]/40 font-semibold text-sm rounded-xl cursor-not-allowed transition-all shrink-0 whitespace-nowrap";
         }
       }
     }
@@ -1944,6 +1979,12 @@
     function cancelGridMultiSelect() {
       if (!gridMultiSelectState.active) return;
       resetGridMultiSelectState();
+      renderGridView();
+    }
+
+    function clearGridMultiSelectDevices() {
+      if (!gridMultiSelectState.active || gridMultiSelectState.selectedDeviceIds.size === 0) return;
+      gridMultiSelectState.selectedDeviceIds.clear();
       renderGridView();
     }
 
@@ -4778,25 +4819,6 @@
       calendarStartupLocked = false;
       timelineStartupLocked = false;
       cancelPendingCalendarEventsRefresh();
-      const clickedEv = findEventById(globalStore, evId);
-      const clickTodayKey = formatDateInputValue(getTodayAnchor());
-      if (clickedEv && isPastEventWithZeroDevices(globalStore, clickedEv, clickTodayKey)) {
-        // Past zero-device events remain in Calendar strips for reference only, hidden & unselectable in carousels.
-        if (calendarSelectedEventId) {
-          calendarSelectedEventId = null;
-          if (currentView === "calendar") {
-            updateCalendarSelectedStrip(null);
-          } else if (currentView === "grid") {
-            renderGridView();
-          }
-          renderCalendarEventFooter("preserve");
-        }
-        if (clickedEv.due_date && clickedEv.due_date !== calendarSelectedDateKey) {
-          const targetDt = parseDateKey(clickedEv.due_date);
-          if (targetDt) selectDay(targetDt, true);
-        }
-        return;
-      }
       if (calendarSelectedEventId === evId) {
         calendarSelectedEventId = null;
         if (currentView === "calendar") {
@@ -4808,7 +4830,7 @@
         return;
       }
       calendarSelectedEventId = evId;
-      const ev = clickedEv;
+      const ev = findEventById(globalStore, evId);
       const needsScrollToEvent = Boolean(
         ev && ev.out_date && (
           !calendarSelectedDateKey ||
@@ -4915,7 +4937,10 @@
       const allEvents = (globalStore && Array.isArray(globalStore.events)) ? globalStore.events.slice() : [];
       const isDayFiltered = Boolean(calendarSelectedDateKey);
 
-      let events = allEvents.filter(ev => ev && !isPastEventWithZeroDevices(globalStore, ev, todayKey));
+      const hideSettledPastInCarousel = currentView !== "calendar";
+      let events = hideSettledPastInCarousel
+        ? allEvents.filter(ev => ev && !isPastEventWithZeroDevices(globalStore, ev, todayKey))
+        : allEvents.slice();
       if (isDayFiltered) {
         const overdueSet = getCalendarOverdueEventSet(globalStore, events, calendarSelectedDateKey, todayKey);
         events = events
@@ -5131,6 +5156,26 @@
           scheduleCalendarEventsScrollHints();
         });
         ro.observe(track);
+      }
+      if (document.fonts) {
+        const syncAfterFontLoad = () => {
+          const tr = document.getElementById("calendarEventsTrack");
+          if (!tr || !tr.clientWidth) return;
+          updateCalendarEventsSpacers(tr);
+          const selChip = calendarSelectedEventId
+            ? document.getElementById(`cal_ev_chip_${calendarSelectedEventId}`)
+            : null;
+          if (selChip) {
+            centerCalendarEventChipInTrack(tr, selChip, false);
+          }
+          updateCalendarEventsScrollHints();
+        };
+        if (document.fonts.ready && typeof document.fonts.ready.then === "function") {
+          document.fonts.ready.then(syncAfterFontLoad);
+        }
+        if (typeof document.fonts.addEventListener === "function") {
+          document.fonts.addEventListener("loadingdone", syncAfterFontLoad);
+        }
       }
     }
 
